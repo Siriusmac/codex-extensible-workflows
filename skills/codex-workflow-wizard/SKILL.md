@@ -1,6 +1,6 @@
 ---
 name: codex-workflow-wizard
-description: Configure and launch a Codex multi-agent workflow through a short conversational wizard. Use when the user asks to start, configure, or run a guided workflow without writing JavaScript, especially when choosing progress visibility or a different GPT model for each subagent.
+description: Configure and launch a Codex multi-agent workflow through a short conversational wizard. Use when the user asks to start, configure, or run a guided workflow without writing JavaScript, especially when choosing progress visibility or models per subagent.
 ---
 
 # Codex Workflow Wizard
@@ -24,6 +24,12 @@ subagents plus an optional synthesis agent. Give every subagent a short stable
 ID, label, focused prompt, and model column. If the user chose different models,
 ask them to fill or adjust the model column. `Codex default` means omitting the
 model field.
+
+For read-only reviews, offer supported Anthropic models: `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2`, `claude-opus-5-5`.
+Set the exact requested ID on the task and use `sandbox: "read-only"`.
+The desktop package uses the active macOS Keychain profile unless
+`ANTHROPIC_API_KEY` is set. Explain that review context goes to Anthropic.
+Keep credentials out of prompts and workflow inputs.
 
 Show the final compact configuration and obtain confirmation before launch.
 Do not ask again for values the user already provided.

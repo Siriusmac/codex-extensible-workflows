@@ -1,9 +1,147 @@
 import assert from "node:assert/strict";
-import { access, chmod, mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { access, chmod, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { retryWorkflow, runGuidedWorkflow, runWorkflow, startWorkflow, workflowEvents, workflowStatus, workflowStop, workflowWait } from "../server.mjs";
+
+test("reviewLoop replays its turns and only resumes the reviewer when requested", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "codex-review-loop-"));
+  t.after(() => rm(cwd, { force: true, recursive: true }));
+  const mock = join(cwd, "codex.mjs");
+  const calls = join(cwd, "calls.jsonl");
+  await writeFile(mock, `#!${process.execPath}
+import { appendFile, readFile, writeFile } from "node:fs/promises";
+const args = process.argv.slice(2);
+const path = ${JSON.stringify(calls)};
+const lines = await readFile(path, "utf8").catch(() => "");
+const reviewer = args.includes("--output-schema");
+const resumed = args.includes("resume");
+const thread = resumed ? args.at(-2) : "thread-" + lines.split("\\n").length;
+const pass = lines.includes('"reviewer":true');
+await appendFile(path, JSON.stringify({ reviewer, resumed, thread, readOnly: args.includes("read-only") }) + "\\n");
+await writeFile(args[args.indexOf("-o") + 1], reviewer ? JSON.stringify({ pass, findings: pass ? [] : ["Add validation"] }) : "Developer summary");
+console.log(JSON.stringify({ type: "thread.started", thread_id: thread }));
+`, { mode: 0o755 });
+  const previous = process.env.CODEX_BIN;
+  process.env.CODEX_BIN = mock;
+  t.after(() => {
+    if (previous === undefined) delete process.env.CODEX_BIN;
+    else process.env.CODEX_BIN = previous;
+  });
+  for (const sharedReviewer of [false, true]) {
+    await writeFile(calls, "");
+    const runId = sharedReviewer ? "shared" : "fresh";
+    const result = await runWorkflow({
+      cwd, runId, name: runId, args: { sharedReviewer },
+      script: 'return reviewLoop({ task: "Implement validation", ...args });',
+    });
+    assert.equal(result.result.pass, true);
+    assert.equal(result.result.iterations, 2);
+    const before = await readFile(calls, "utf8");
+    const [developer, reviewer, secondDeveloper, secondReviewer] = before.trim().split("\n").map(JSON.parse);
+    assert.equal(secondDeveloper.thread, developer.thread);
+    assert.equal(secondDeveloper.resumed, true);
+    assert.equal(reviewer.readOnly, true);
+    assert.equal(secondReviewer.readOnly, true);
+    assert.equal(secondReviewer.resumed, sharedReviewer);
+    assert.equal(secondReviewer.thread === reviewer.thread, sharedReviewer);
+    const resumed = await runWorkflow({ cwd, runId }, true);
+    assert.deepEqual(resumed.result, result.result);
+    assert.equal(await readFile(calls, "utf8"), before);
+  }
+});
+
+test("worktree setup runs in order, survives retry, and cleans up on setup failure", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-worktree-"));
+  t.after(() => rm(directory, { force: true, recursive: true }));
+  const cwd = await realpath(directory);
+  const git = (...args) => execFileSync("git", args, { cwd, stdio: ["ignore", "pipe", "pipe"] }).toString();
+  git("init");
+  await writeFile(join(cwd, "input.txt"), "committed");
+  git("add", "input.txt");
+  git("-c", "user.name=Workflow Test", "-c", "user.email=workflow@example.invalid",
+    "-c", "core.hooksPath=/dev/null", "commit", "-m", "Fixture");
+  await writeFile(join(cwd, "input.txt"), "local change");
+
+  const mock = join(cwd, "codex.mjs");
+  await writeFile(mock, `#!${process.execPath}
+import { spawnSync } from "node:child_process";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
+const args = process.argv.slice(2);
+if (args[0] === "sandbox") {
+  if (!args.includes(":workspace") || !args.includes("--include-managed-config")) process.exit(2);
+  if (process.cwd() !== process.env.CODEX_WORKFLOWS_WORKTREE_PATH) process.exit(3);
+  const [command, ...shellArgs] = args.slice(args.indexOf("--") + 1);
+  process.exit(spawnSync(command, shellArgs, { stdio: "inherit" }).status ?? 4);
+}
+const task = args.at(-1);
+if (task === "write") {
+  if (await readFile("input.txt", "utf8") !== "committed") process.exit(5);
+  await appendFile("setup.txt", "-agent");
+}
+if (task === "verify") {
+  const first = await writeFile("attempted", "", { flag: "wx" }).then(() => true, () => false);
+  if (first) process.exit(6);
+}
+await writeFile(args[args.indexOf("-o") + 1], await readFile("setup.txt", "utf8"));
+`, { mode: 0o755 });
+  const previous = process.env.CODEX_BIN;
+  process.env.CODEX_BIN = mock;
+  t.after(() => {
+    if (previous === undefined) delete process.env.CODEX_BIN;
+    else process.env.CODEX_BIN = previous;
+  });
+
+  const source = { cwd, name: "worktree", runId: "root", worktree: true };
+  await assert.rejects(runWorkflow({
+    ...source,
+    worktreeSetup: ["printf first >> setup.txt", "printf -- '-second' >> setup.txt"],
+    script: 'await agent("write"); return agent("verify");',
+  }), /failed \(6:/);
+  const retried = await retryWorkflow({ cwd, runId: "root", newRunId: "retry" });
+  assert.equal(retried.result, "first-second-agent");
+  assert.equal(retried.worktreeDirectory, join(cwd, ".codex", "workflow-runs", "root", "worktree"));
+  const resumed = await runWorkflow({ cwd, runId: "retry" }, true);
+  assert.equal(resumed.result, retried.result);
+  assert.equal(await readFile(join(cwd, "input.txt"), "utf8"), "local change");
+  await assert.rejects(access(join(cwd, "setup.txt")), { code: "ENOENT" });
+
+  await assert.rejects(runWorkflow({
+    ...source, runId: "failed-setup", worktreeSetup: ["touch incomplete", "exit 7"], script: "return true;",
+  }), /WORKTREE_FAILED: Setup exited with code 7/);
+  const failed = await workflowStatus({ cwd, runId: "failed-setup" });
+  await assert.rejects(access(failed.worktreeDirectory), { code: "ENOENT" });
+  assert.doesNotMatch(git("worktree", "list", "--porcelain"), /failed-setup/);
+
+  await startWorkflow({
+    ...source, runId: "stop-setup", worktreeSetup: ["touch setup-running; sleep 40"], script: "return true;",
+  });
+  const stopping = await workflowStatus({ cwd, runId: "stop-setup" });
+  const marker = join(stopping.worktreeDirectory, "setup-running");
+  const deadline = Date.now() + 3000;
+  while (Date.now() < deadline && !(await access(marker).then(() => true, () => false))) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  await access(marker);
+  await assert.rejects(runWorkflow({ cwd, runId: "stop-setup" }, true), /worktree is already in use/);
+  assert.equal((await workflowStop({ cwd, runId: "stop-setup" })).state, "stopped");
+  await assert.rejects(access(stopping.worktreeDirectory), { code: "ENOENT" });
+
+  const guided = await runGuidedWorkflow({
+    ...source, runId: "guided", goal: "Inspect the checkout", synthesis: false,
+    tasks: [{ id: "inspect", prompt: "Read the setup file" }],
+    worktreeSetup: ["printf guided > setup.txt"],
+  });
+  const completed = await workflowWait({ cwd, runId: guided.runId, waitMs: 2000 });
+  assert.deepEqual(completed.result, { inspect: "guided" });
+  assert.equal(await readFile(join(completed.worktreeDirectory, "setup.txt"), "utf8"), "guided");
+
+  await runWorkflow({ cwd, name: "retention", script: "return true;", retention: { maxTerminalRuns: 0 } });
+  await access(retried.worktreeDirectory);
+  assert.equal((await workflowStatus({ cwd, runId: "root" })).state, "failed");
+});
 
 test("runs parallel agents and resumes from completed results", async () => {
   const root = await mkdtemp(join(tmpdir(), "codex-workflow-test-"));

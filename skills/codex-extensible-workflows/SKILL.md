@@ -62,6 +62,23 @@ Each `send` is a durable operation. Later turns resume the previous Codex
 thread, while completed turns replay from persisted state. Keep handle names
 stable and unique within their workflow path.
 
+For implementation followed by iterative review, use
+`reviewLoop({ task: args.task, maxIterations: 3, sharedReviewer: true })`.
+The developer keeps its transcript across rounds. Set `sharedReviewer` when the
+read-only reviewer should also keep its transcript.
+
+For Anthropic reviews, set `reviewerModel` in `reviewLoop` or `model`
+on a standalone read-only agent. Supported IDs: `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2`, `claude-opus-5-5`.
+The desktop package uses the active macOS Keychain profile unless
+`ANTHROPIC_API_KEY` is set. Review context is sent to Anthropic.
+Shared Claude reviewers receive prior findings. Never include a key in inputs.
+
+Set `worktree: true` on a launch when the workflow should edit a dedicated
+checkout of the repository's committed `HEAD`. All agents share that checkout,
+and resume and retry reuse it. Pass trusted `worktreeSetup` commands when the
+new checkout needs preparation. Use the original `cwd` for MCP run controls
+and report `worktreeDirectory` when handing off changes.
+
 Child agents inherit an augmented `PATH` containing the Node runtime that
 launched the plugin. Prefer the project's existing package-manager commands;
 do not install another Node runtime merely because the system shell lacks one.
@@ -130,7 +147,8 @@ minute.
 ## Current limits
 
 This adaptation supports `agent`, persistent `agent.create` handles, `parallel`,
-`pipeline`, `prompt`, `log`, persistent run state, background execution,
+`pipeline`, `prompt`, `log`, `reviewLoop`, workflow-wide Git worktrees,
+persistent run state, background execution,
 compact terminal waiting, opt-in progress events, structured final output,
 guarded resume, lineage-preserving retry, explicit stop, agent retry/timeout
 controls, deterministic call-order admission, and opt-in terminal-run

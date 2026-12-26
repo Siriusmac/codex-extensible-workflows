@@ -1,20 +1,24 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { access, appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, appendFile, link, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { constants as fsConstants, existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { isAnthropic, reviewWithClaude } from "./anthropic-review.mjs";
 
 // Independent Codex runtime adapter for the workflow model introduced by
 // https://github.com/vekexasia/pi-extensible-workflows. See NOTICE.md for the
 // upstream relationship and the Codex-specific compatibility boundary.
-const SERVER = { name: "codex-extensible-workflows", version: "0.4.0" };
+import manifest from "./.codex-plugin/plugin.json" with { type: "json" };
+const SERVER = { name: manifest.name, version: manifest.version };
 const RUNS_DIRECTORY = join(".codex", "workflow-runs");
 const TERMINAL_STATES = new Set(["completed", "failed", "stopped"]);
 const contextPath = new AsyncLocalStorage();
 const activeRuns = new Map();
+const runCommand = promisify(execFile);
 
 function json(value) {
   return JSON.stringify(value, null, 2);
@@ -46,11 +50,21 @@ function assertExpectedState(state, expectedState) {
   }
 }
 
-async function atomicWrite(path, value) {
+async function atomicWrite(path, value, { exclusive = false } = {}) {
   await mkdir(dirname(path), { recursive: true });
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(temporary, `${json(value)}\n`, "utf8");
-  await rename(temporary, path);
+  try {
+    await writeFile(temporary, `${json(value)}\n`, "utf8");
+    if (exclusive) {
+      await link(temporary, path);
+      await rm(temporary);
+    } else {
+      await rename(temporary, path);
+    }
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
 }
 
 async function readJson(path) {
@@ -101,6 +115,7 @@ async function applyRetention(cwd, retention) {
       const paths = runPaths(cwd, entry.name);
       const state = await readJson(paths.state);
       if (!TERMINAL_STATES.has(state.state)) continue;
+      if (state.worktree?.ownerRunId === entry.name) continue;
       const details = await stat(paths.state);
       terminal.push({ id: entry.name, updatedAt: state.updatedAt ?? details.mtimeMs });
     } catch {
@@ -190,17 +205,147 @@ class Semaphore {
 function findCodexBinary() {
   const configured = process.env.CODEX_BIN?.trim();
   if (configured) return configured;
-  const bundledMacBinary = "/Applications/ChatGPT.app/Contents/Resources/codex";
-  return existsSync(bundledMacBinary) ? bundledMacBinary : "codex";
+  return [
+    "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+    "/Applications/ChatGPT.app/Contents/Resources/codex",
+    "/Applications/Codex.app/Contents/Resources/codex",
+    "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
+  ].find(existsSync) ?? "codex";
 }
 
 function agentEnvironment() {
   const environment = { ...process.env };
+  delete environment.ANTHROPIC_API_KEY;
   const pathKey = Object.keys(environment).find((key) => key.toLowerCase() === "path") ?? "PATH";
   const nodeDirectory = dirname(process.execPath);
   const entries = (environment[pathKey] ?? "").split(delimiter).filter(Boolean);
   environment[pathKey] = [nodeDirectory, ...entries.filter((entry) => entry !== nodeDirectory)].join(delimiter);
   return environment;
+}
+
+function normalizeWorktree(params, runId) {
+  const { worktree, worktreeSetup } = params;
+  if (worktree !== undefined && typeof worktree !== "boolean") {
+    throw new Error("worktree must be a boolean");
+  }
+  if (worktreeSetup !== undefined) {
+    if (worktree !== true || !Array.isArray(worktreeSetup)) {
+      throw new Error("worktreeSetup requires worktree: true and an array of commands");
+    }
+    worktreeSetup.forEach((command) => assertString(command, "worktreeSetup command"));
+  }
+  return worktree ? { ownerRunId: runId, setup: worktreeSetup ?? [] } : undefined;
+}
+
+async function lockWorktree(directory) {
+  const leases = join(dirname(directory), "worktree-leases");
+  const lease = `${process.pid}-${randomUUID()}`;
+  const path = join(leases, lease);
+  await mkdir(leases, { recursive: true });
+  await writeFile(path, "", { flag: "wx" });
+  const release = () => rm(path, { force: true });
+  try {
+    // Publish before checking other leases so two MCP processes cannot both enter.
+    for (const entry of await readdir(leases)) {
+      if (entry === lease) continue;
+      const owner = /^([1-9]\d*)-[a-f0-9-]+$/.exec(entry);
+      if (!owner) continue;
+      try {
+        process.kill(Number(owner[1]), 0);
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+        await rm(join(leases, entry), { force: true });
+        continue;
+      }
+      throw new Error(`Workflow worktree is already in use: ${directory}`);
+    }
+    return release;
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+
+function runWorktreeSetup(command, cwd, sourceRoot, signal) {
+  signal = AbortSignal.any([signal, AbortSignal.timeout(600_000)]);
+  signal.throwIfAborted();
+  const args = ["sandbox", "--include-managed-config", "-P", ":workspace", "-C", cwd, "--", "/bin/sh", "-c", command];
+  return new Promise((resolveSetup, rejectSetup) => {
+    const child = spawn(findCodexBinary(), args, {
+      cwd,
+      detached: true,
+      env: {
+        ...agentEnvironment(),
+        CODEX_WORKFLOWS_WORKTREE_PATH: cwd,
+        CODEX_WORKFLOWS_SOURCE_ROOT: sourceRoot,
+      },
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let diagnostic = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => { diagnostic = (diagnostic + chunk).slice(-4096); });
+    const abort = () => {
+      if (!child.pid) return;
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch (error) {
+        if (error.code !== "ESRCH") child.kill("SIGKILL");
+      }
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    child.once("error", (error) => {
+      signal.removeEventListener("abort", abort);
+      rejectSetup(error);
+    });
+    child.once("close", (code) => {
+      signal.removeEventListener("abort", abort);
+      if (signal.aborted) rejectSetup(signal.reason);
+      else if (code !== 0) rejectSetup(new Error(diagnostic.trim() || `Setup exited with code ${code}`));
+      else resolveSetup();
+    });
+  });
+}
+
+async function prepareWorktree(cwd, directory, setup, signal) {
+  const metadataPath = join(dirname(directory), "worktree.json");
+  const git = async (...args) => (await runCommand("git", args, {
+    cwd, env: agentEnvironment(), timeout: 60_000,
+  })).stdout;
+  const registered = async () => {
+    const output = await git("worktree", "list", "--porcelain", "-z");
+    return output.split("\0").includes(`worktree ${directory}`);
+  };
+  let metadata;
+  try {
+    metadata = await readJson(metadataPath);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const exists = await registered();
+  if (metadata?.ready) {
+    if (!exists || !existsSync(join(directory, ".git"))) {
+      throw new Error(`Workflow worktree is missing: ${directory}`);
+    }
+    return;
+  }
+  if (exists && metadata) await git("worktree", "remove", "--force", directory);
+  else if (exists || existsSync(directory)) throw new Error(`Workflow worktree path already exists: ${directory}`);
+  signal.throwIfAborted();
+  const baseCommit = metadata?.baseCommit ?? (await git("rev-parse", "--verify", "HEAD^{commit}")).trim();
+  await atomicWrite(metadataPath, { baseCommit, ready: false });
+  try {
+    await git("-c", "core.hooksPath=/dev/null", "worktree", "add", "--detach", directory, baseCommit);
+    for (const command of setup) await runWorktreeSetup(command, directory, cwd, signal);
+    signal.throwIfAborted();
+    await atomicWrite(metadataPath, { baseCommit, ready: true });
+  } catch (error) {
+    try {
+      if (await registered()) await git("worktree", "remove", "--force", directory);
+    } catch (cleanupError) {
+      throw new Error(`${error.message}; worktree cleanup failed: ${cleanupError.message}`);
+    }
+    throw error;
+  }
 }
 
 async function codexAgent(promptText, options, runtime, resumeThreadId) {
@@ -233,13 +378,13 @@ async function codexAgent(promptText, options, runtime, resumeThreadId) {
     // --ask-for-approval is a global Codex option and must precede `exec`.
     if (approvalPolicy) args.push("-a", approvalPolicy);
     args.push("exec");
+    if (sandbox) args.push("-s", sandbox);
     if (resumeThreadId) {
       args.push("resume", "--json", "-o", outputPath);
     } else {
       args.push("--json", "--color", "never", "-C", runtime.cwd, "-o", outputPath);
     }
     if (model) args.push("-m", model);
-    if (sandbox && !resumeThreadId) args.push("-s", sandbox);
     if (reasoningEffort) args.push("-c", `model_reasoning_effort="${reasoningEffort}"`);
     if (schemaPath) args.push("--output-schema", schemaPath);
     if (resumeThreadId) args.push(resumeThreadId);
@@ -309,6 +454,34 @@ async function codexAgent(promptText, options, runtime, resumeThreadId) {
   throw lastError;
 }
 
+async function anthropicAgent(agentPrompt, options, runtime) {
+  assertString(agentPrompt, "agent prompt");
+  if (options.sandbox !== undefined && options.sandbox !== "read-only") {
+    throw new Error("Claude is available as a read-only code reviewer.");
+  }
+  const { retries = 0, timeoutMs = 180_000 } = options;
+  if (!Number.isInteger(retries) || retries < 0 || retries > 255) {
+    throw new Error("agent retries must be an integer from 0 to 255");
+  }
+  if (timeoutMs !== null && (!Number.isInteger(timeoutMs) || timeoutMs < 1)) {
+    throw new Error("agent timeoutMs must be null or a positive integer");
+  }
+  for (let attempt = 1; ; attempt += 1) {
+    runtime.signal.throwIfAborted();
+    const signal = timeoutMs === null
+      ? runtime.signal
+      : AbortSignal.any([runtime.signal, AbortSignal.timeout(timeoutMs)]);
+    try {
+      const value = await reviewWithClaude(agentPrompt, { model: options.model, cwd: runtime.cwd, outputSchema: options.outputSchema, signal });
+      return { value, attempts: attempt };
+    } catch (error) {
+      runtime.signal.throwIfAborted();
+      if (attempt > retries || !(signal.aborted || error.retryable)) throw error;
+      await appendEvent(runtime.paths, { type: "agent.retrying", attempt, nextAttempt: attempt + 1, error: error.message });
+    }
+  }
+}
+
 function promptTemplate(template, values) {
   assertString(template, "prompt template");
   assertObject(values, "prompt values");
@@ -333,6 +506,7 @@ function operationKey(kind, name) {
 function workflowGlobals(runtime) {
   const counters = new Map();
   const handleCounters = new Map();
+  const reviewLoopCounters = new Map();
 
   const nextAgentKey = () => {
     const parent = contextPath.getStore() ?? [];
@@ -359,7 +533,11 @@ function workflowGlobals(runtime) {
       await atomicWrite(runtime.paths.state, runtime.state);
       await appendEvent(runtime.paths, { type: "agent.started", key, label });
       release = await permit;
-      const result = await codexAgent(agentPrompt, options, runtime, resumeThreadId);
+      runtime.signal.throwIfAborted();
+      runtime.onAgent?.(key, "running");
+      const result = isAnthropic(options.model)
+        ? await anthropicAgent(agentPrompt, options, runtime)
+        : await codexAgent(agentPrompt, options, runtime, resumeThreadId);
       runtime.state.operations[key] = {
         state: "completed",
         value: result.value,
@@ -371,6 +549,7 @@ function workflowGlobals(runtime) {
       runtime.state.updatedAt = Date.now();
       await atomicWrite(runtime.paths.state, runtime.state);
       await appendEvent(runtime.paths, { type: "agent.completed", key, label, threadId: result.threadId });
+      runtime.onAgent?.(key, "completed", result.value);
       return result.value;
     } catch (error) {
       const stopped = runtime.signal.aborted;
@@ -382,6 +561,7 @@ function workflowGlobals(runtime) {
       };
       runtime.state.updatedAt = Date.now();
       await atomicWrite(runtime.paths.state, runtime.state);
+      runtime.onAgent?.(key, stopped ? "stopped" : "failed", String(error));
       await appendEvent(runtime.paths, { type: stopped ? "agent.stopped" : "agent.failed", key, label, error: String(error) });
       throw error;
     } finally {
@@ -401,6 +581,9 @@ function workflowGlobals(runtime) {
 
   agent.create = (options = {}) => {
     assertObject(options, "agent.create options");
+    if (isAnthropic(options.model)) {
+      throw new Error("Choose Claude with agent() or reviewLoop({ reviewerModel }).");
+    }
     const name = options.name;
     assertString(name, "agent.create name");
     if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
@@ -412,6 +595,9 @@ function workflowGlobals(runtime) {
       name,
       send(agentPrompt, turnOptions = {}) {
         assertObject(turnOptions, `agent handle "${name}" turn options`);
+        if (isAnthropic(turnOptions.model)) {
+          throw new Error("Choose Claude with agent() or reviewLoop({ reviewerModel }).");
+        }
         if (turnOptions.sandbox !== undefined) {
           throw new Error(`Agent handle "${name}" sandbox is fixed when the handle is created`);
         }
@@ -464,10 +650,66 @@ function workflowGlobals(runtime) {
     return value;
   };
 
+  const reviewLoop = (options) => {
+    assertObject(options, "reviewLoop options");
+    const { task, maxIterations = 5, sharedReviewer = false, reviewerModel } = options;
+    assertString(task, "reviewLoop task");
+    if (reviewerModel !== undefined) assertString(reviewerModel, "reviewLoop reviewerModel");
+    if (!Number.isSafeInteger(maxIterations) || maxIterations < 1) {
+      throw new Error("reviewLoop maxIterations must be a positive safe integer");
+    }
+    if (typeof sharedReviewer !== "boolean") {
+      throw new Error("reviewLoop sharedReviewer must be a boolean");
+    }
+    const parent = contextPath.getStore() ?? [];
+    const scope = parent.join("/");
+    const count = (reviewLoopCounters.get(scope) ?? 0) + 1;
+    reviewLoopCounters.set(scope, count);
+    return track(contextPath.run([...parent, "reviewLoop", String(count)], async () => {
+      const developer = agent.create({ name: "developer", label: "Developer" });
+      const claude = isAnthropic(reviewerModel);
+      const reviewer = sharedReviewer && !claude
+        ? agent.create({ name: "reviewer", label: "Reviewer", sandbox: "read-only", model: reviewerModel })
+        : undefined;
+      const outputSchema = {
+        type: "object",
+        additionalProperties: false,
+        required: ["pass", "findings"],
+        properties: { pass: { type: "boolean" }, findings: { type: "array", items: { type: "string" } } },
+      };
+      let devResult;
+      let review = { pass: false, findings: [] };
+      const previousReviews = [];
+      for (let iterations = 1; iterations <= maxIterations; iterations += 1) {
+        const devPrompt = iterations === 1
+          ? promptTemplate("Implement the task and run relevant checks.\n\n{task}", { task })
+          : promptTemplate("Address these review findings and complete the original task.\n\n{findings}", { findings: review.findings });
+        devResult = await developer.send(devPrompt);
+        const instruction = "Review the actual implementation against the entire original task. Inspect the changes and verify the developer's claims. Set pass to true only if the task is complete and correct.";
+        const summary = promptTemplate("Developer summary\n{devResult}", { devResult });
+        const reviewPrompt = reviewer && iterations > 1
+          ? `${instruction}\n\n${summary}`
+          : promptTemplate("{instruction}\n\nOriginal task\n{task}\n\nPrevious findings\n{findings}\n\n{summary}", {
+            instruction, task, findings: review.findings, summary,
+          });
+        const history = previousReviews.length
+          ? promptTemplate("\n\nEarlier review results\n{previousReviews}", { previousReviews })
+          : "";
+        review = reviewer
+          ? await reviewer.send(reviewPrompt, { outputSchema })
+          : await agent(reviewPrompt + history, { label: `Reviewer ${iterations}`, sandbox: "read-only", outputSchema, model: reviewerModel });
+        if (claude && sharedReviewer) previousReviews.push(review);
+        if (review.pass) return { pass: true, iterations, devResult, review };
+      }
+      return { pass: false, iterations: maxIterations, devResult, review };
+    }));
+  };
+
   return Object.freeze({
     agent,
     parallel,
     pipeline,
+    reviewLoop,
     prompt: promptTemplate,
     log: async (message) => {
       assertString(message, "log message");
@@ -543,6 +785,9 @@ function normalizeGuidedWorkflow(params) {
   const defaultModel = typeof params.defaultModel === "string" && params.defaultModel.trim()
     ? params.defaultModel.trim()
     : undefined;
+  if (isAnthropic(defaultModel)) {
+    throw new Error("Choose Claude on an individual review task instead of defaultModel.");
+  }
   const ids = new Set();
   const tasks = params.tasks.map((task, index) => {
     assertObject(task, `tasks[${index}]`);
@@ -581,7 +826,7 @@ function normalizeGuidedWorkflow(params) {
   };
 }
 
-export async function runGuidedWorkflow(params, background = true) {
+export async function runGuidedWorkflow(params, background = true, lifecycle = {}) {
   const guided = normalizeGuidedWorkflow(params);
   const workflowParams = {
     ...params,
@@ -589,7 +834,7 @@ export async function runGuidedWorkflow(params, background = true) {
     scriptPath: undefined,
     args: guided,
   };
-  return background ? startWorkflow(workflowParams) : runWorkflow(workflowParams);
+  return background ? startWorkflow(workflowParams) : runWorkflow(workflowParams, false, lifecycle);
 }
 
 export async function runWorkflow(params, resume = false, lifecycle = {}) {
@@ -598,26 +843,19 @@ export async function runWorkflow(params, resume = false, lifecycle = {}) {
   await access(cwd, fsConstants.R_OK | fsConstants.W_OK);
   const defaults = normalizeDefaults(params);
   let runId;
-  let script;
-  let args;
   let state;
 
   if (resume) {
     runId = safeRunId(params.runId);
     const paths = runPaths(cwd, runId);
     state = await readJson(paths.state);
-    assertExpectedState(state, params.expectedState);
-    if (params.progressUpdates !== undefined) {
-      state.progressUpdates = params.progressUpdates === true;
-    }
-    script = state.script;
-    args = state.args;
   } else {
     assertString(params.name, "name");
-    await applyRetention(cwd, normalizeRetention(params.retention));
     runId = params.runId ? safeRunId(params.runId) : randomUUID();
-    script = await loadScript(params, cwd);
-    args = params.args ?? null;
+    const worktree = normalizeWorktree(params, runId);
+    await applyRetention(cwd, normalizeRetention(params.retention));
+    const script = await loadScript(params, cwd);
+    const args = params.args ?? null;
     const paths = runPaths(cwd, runId);
     try {
       await access(paths.state);
@@ -633,6 +871,7 @@ export async function runWorkflow(params, resume = false, lifecycle = {}) {
       script,
       args,
       defaults,
+      ...(worktree ? { worktree } : {}),
       progressUpdates: params.progressUpdates === true,
       operations: {},
       createdAt: Date.now(),
@@ -641,10 +880,33 @@ export async function runWorkflow(params, resume = false, lifecycle = {}) {
   }
 
   const paths = runPaths(cwd, runId);
+  const sourceRoot = state.worktree ? await realpath(cwd) : cwd;
+  const worktreeDirectory = state.worktree
+    ? join(runPaths(sourceRoot, safeRunId(state.worktree.ownerRunId)).directory, "worktree")
+    : undefined;
+  const releaseWorktree = worktreeDirectory ? await lockWorktree(worktreeDirectory) : undefined;
+  try {
+    if (resume) {
+      // A competing process may have updated this record before the lease was acquired.
+      if (worktreeDirectory) state = await readJson(paths.state);
+      assertExpectedState(state, params.expectedState);
+      if (params.progressUpdates !== undefined) {
+        state.progressUpdates = params.progressUpdates === true;
+      }
+    }
+    return await executeWorkflow({ state, cwd, sourceRoot, paths, worktreeDirectory, resume, lifecycle });
+  } finally {
+    await releaseWorktree?.();
+  }
+}
+
+async function executeWorkflow({ state, cwd, sourceRoot, paths, worktreeDirectory, resume, lifecycle }) {
+  const runId = state.id;
+  if (worktreeDirectory) state.worktreeDirectory = worktreeDirectory;
   state.state = "running";
   delete state.error;
   state.updatedAt = Date.now();
-  await atomicWrite(paths.state, state);
+  await atomicWrite(paths.state, state, { exclusive: Boolean(worktreeDirectory) && !resume });
   await appendEvent(paths, { type: resume ? "workflow.resumed" : "workflow.started", runId });
   lifecycle.onStarted?.({ runId, state: state.state, runDirectory: paths.directory });
   const executionController = new AbortController();
@@ -652,34 +914,49 @@ export async function runWorkflow(params, resume = false, lifecycle = {}) {
   if (lifecycle.signal?.aborted) forwardAbort();
   else lifecycle.signal?.addEventListener("abort", forwardAbort, { once: true });
   const runtime = {
-    cwd,
+    cwd: worktreeDirectory ?? cwd,
     paths,
     state,
-    defaults: resume ? state.defaults : defaults,
-    semaphore: new Semaphore((resume ? state.defaults : defaults).concurrency),
+    defaults: state.defaults,
+    semaphore: new Semaphore(state.defaults.concurrency),
     signal: executionController.signal,
+    onAgent: lifecycle.onAgent,
     inFlight: new Set(),
     fileCounter: 1,
   };
   const globals = workflowGlobals(runtime);
   const context = vm.createContext({
     ...globals,
-    args,
+    args: state.args,
     console: Object.freeze({ log: (...values) => globals.log(values.map(String).join(" ")) }),
   }, { codeGeneration: { strings: false, wasm: false } });
 
   try {
-    const compiled = new vm.Script(`(async () => {\n"use strict";\n${script}\n})()`, {
+    if (worktreeDirectory) {
+      try {
+        await access(join(dirname(worktreeDirectory), "state.json"));
+        await prepareWorktree(sourceRoot, worktreeDirectory, state.worktree.setup, runtime.signal);
+      } catch (error) {
+        throw new Error(`WORKTREE_FAILED: ${error.message}`);
+      }
+    }
+    runtime.signal.throwIfAborted();
+    const compiled = new vm.Script(`(async () => {\n"use strict";\n${state.script}\n})()`, {
       filename: `workflow:${state.name}`,
     });
     const result = await compiled.runInContext(context, { timeout: 1000 });
+    if (worktreeDirectory) await Promise.all([...runtime.inFlight]);
+    runtime.signal.throwIfAborted();
     state.state = "completed";
     state.result = result ?? null;
     state.updatedAt = Date.now();
     await atomicWrite(paths.result, state.result);
     await atomicWrite(paths.state, state);
     await appendEvent(paths, { type: "workflow.completed", runId });
-    return { runId, state: state.state, result: state.result, runDirectory: paths.directory };
+    return {
+      runId, state: state.state, result: state.result, runDirectory: paths.directory,
+      ...(worktreeDirectory ? { worktreeDirectory } : {}),
+    };
   } catch (error) {
     const stopped = executionController.signal.aborted && lifecycle.signal?.aborted;
     if (!executionController.signal.aborted) executionController.abort(new Error("Workflow failed"));
@@ -774,7 +1051,7 @@ export async function retryWorkflow(params, lifecycle = {}) {
   };
   delete child.error;
   delete child.result;
-  await atomicWrite(childPaths.state, child);
+  await atomicWrite(childPaths.state, child, { exclusive: Boolean(child.worktree) });
   return runWorkflow({ cwd, runId: childRunId, progressUpdates: child.progressUpdates }, true, lifecycle);
 }
 
@@ -909,9 +1186,22 @@ export async function workflowWait(params) {
     ...(terminal && state.state === "completed" ? { result: state.result ?? null } : {}),
     ...(terminal && state.state === "failed" ? { error: state.error ?? "Workflow failed" } : {}),
     ...(terminal && state.state === "stopped" ? { error: state.error ?? "Workflow stopped" } : {}),
+    ...(state.worktreeDirectory ? { worktreeDirectory: state.worktreeDirectory } : {}),
     runDirectory: paths.directory,
   };
 }
+
+const WORKTREE_PROPERTIES = {
+  worktree: {
+    type: "boolean",
+    description: "Run all workflow agents in a dedicated detached Git worktree based on HEAD.",
+  },
+  worktreeSetup: {
+    type: "array",
+    items: { type: "string", minLength: 1 },
+    description: "Trusted shell commands run in order inside a new worktree using the Codex workspace sandbox. Requires worktree: true.",
+  },
+};
 
 const TOOLS = [
   {
@@ -927,6 +1217,7 @@ const TOOLS = [
         scriptPath: { type: "string" },
         args: {},
         cwd: { type: "string" },
+        ...WORKTREE_PROPERTIES,
         runId: { type: "string" },
         concurrency: { type: "integer", minimum: 1, maximum: 16, default: 4 },
         model: { type: "string" },
@@ -970,7 +1261,7 @@ const TOOLS = [
               id: { type: "string", pattern: "^[a-zA-Z0-9_-]+$" },
               label: { type: "string" },
               prompt: { type: "string", minLength: 1 },
-              model: { type: "string", description: "Exact Codex model ID for this subagent; omit to use defaultModel or the user's Codex default." },
+              model: { type: "string", description: "Exact Codex model ID, or claude-opus-5-6, claude-sonnet-5-6, claude-haiku-5-5, claude-fable-5-2, claude-opus-5-5 for read-only Git code review via the Anthropic API. Omit to use the Codex default." },
               sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"] },
               approvalPolicy: { type: "string", enum: ["on-request", "never"] },
               reasoningEffort: { type: "string" },
@@ -1003,6 +1294,7 @@ const TOOLS = [
           ]
         },
         cwd: { type: "string" },
+        ...WORKTREE_PROPERTIES,
         runId: { type: "string" },
         concurrency: { type: "integer", minimum: 1, maximum: 16, default: 4 },
         sandbox: { type: "string", enum: ["read-only", "workspace-write", "danger-full-access"], default: "workspace-write" },

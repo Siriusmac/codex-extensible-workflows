@@ -1,7 +1,7 @@
 {
   "name": "codex-extensible-workflows",
-  "version": "0.4.0",
-  "description": "Deterministic, resumable multi-agent workflows for Codex.",
+  "version": "0.6.2",
+  "description": "Native SwiftUI frontend and Codex plugin for multi-agent workflows, delivered together in one macOS installer archive.",
   "author": {
     "name": "Community adaptation"
   },
@@ -12,13 +12,16 @@
     "codex",
     "workflow",
     "multi-agent",
-    "orchestration"
+    "orchestration",
+    "macos",
+    "swiftui",
+    "codex-plugin"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Codex Extensible Workflows",
-    "shortDescription": "Build and run guided multi-agent workflows",
-    "longDescription": "Adds a conversational setup wizard and local workflow tools that assign optional models per subagent, preserve named multi-turn agents, fan Codex tasks out in parallel, stop safely, wait efficiently, retry with durable lineage, optionally report progress, and recover without repeating completed work.",
+    "shortDescription": "Run multi-agent workflows from macOS or Codex",
+    "longDescription": "The macOS package installs the native Workflow app and this Codex plugin. Configure parallel agents, choose models and track progress in SwiftUI, or use the Codex wizard and MCP tools for scripted runs, review loops and recovery.",
     "developerName": "Community adaptation",
     "category": "Developer Tools",
     "capabilities": [

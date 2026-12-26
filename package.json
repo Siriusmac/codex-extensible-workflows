@@ -1,7 +1,7 @@
 {
   "name": "codex-extensible-workflows",
-  "version": "0.4.0",
-  "description": "Deterministic, resumable multi-agent workflows for Codex, adapted from vekexasia/pi-extensible-workflows.",
+  "version": "0.6.2",
+  "description": "Native SwiftUI frontend and Codex plugin for multi-agent workflows, delivered together in one macOS installer archive.",
   "private": true,
   "type": "module",
   "scripts": {
@@ -20,7 +20,10 @@
     "workflow",
     "multi-agent",
     "orchestration",
-    "mcp"
+    "mcp",
+    "macos",
+    "swiftui",
+    "codex-plugin"
   ],
   "license": "MIT"
 }

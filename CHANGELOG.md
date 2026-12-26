@@ -4,6 +4,39 @@ This changelog covers the independent Codex adaptation. The original project
 has its own release history at
 https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md.
 
+## 0.6.2 - 2026-12-26 (local preview)
+
+- Documented the native frontend and combined app and plugin installer with setup and progress screenshots.
+- Updated the macOS icon with a muted blue background and five paths sharing two endpoints.
+
+## 0.6.1 - 2026-12-26 (local preview)
+
+- Introduced five color-coded workflow paths in the macOS icon.
+
+## 0.6.0 - 2026-12-26 (local preview)
+
+- Added the Anthropic model catalog and three shared macOS Keychain profiles.
+- Bundled the desktop app and plugin in a user-level macOS installer archive.
+
+- Added a macOS guided workflow window with project selection, per-agent
+  models, optional synthesis and live reports, progress and cancellation.
+- Added a project action command and a private desktop bridge. Agent activity
+  reflects semaphore admission without changing persisted operation keys.
+
+## 0.5.0 - 2026-12-13
+
+- Adapted the workflow review loop and worktree setup behavior from upstream
+  `v6.4.0` at commit `a8c3e7384031316e14fa38a633d78a607023e9b5`.
+- Added `reviewLoop` with a persistent developer, an optional shared read-only
+  reviewer, and replayable results.
+- Added opt-in Git worktrees to both launch tools. Resume and retry reuse the
+  prepared worktree. Setup commands run in the Codex workspace sandbox, and
+  retention preserves owned worktrees.
+- Updated desktop Codex CLI discovery and applied the selected sandbox to
+  resumed agent turns.
+- Added an opt-in Claude Opus 5.5 code reviewer using the Anthropic Messages
+  API, with read-only Git inspection, structured review results, and replay.
+
 ## 0.4.0 - 2026-09-16
 
 - Compared the Codex adaptation with upstream `v5.14.0` at commit

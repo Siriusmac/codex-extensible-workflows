@@ -1,25 +1,51 @@
 # Codex Extensible Workflows handoff
 
-## Checkpoint
+## 0.6.2 native desktop preview · 2026-12-26
 
-- Date: 2026-09-16
-- Source version: `0.4.0`
-- Branch: `main`
-- Repository: https://github.com/Siriusmac/codex-extensible-workflows
-- Intended visibility: public
-- License: MIT
-- Runtime: Node.js 22.19 or newer
+Development now includes a native SwiftUI frontend and a Codex plugin
+delivered together in one macOS ZIP. The primary branch is
+[main](https://github.com/Siriusmac/codex-extensible-workflows) and the
+license is MIT. Keep the desktop and plugin paths working independently.
 
-This checkpoint updates the public independent Codex adaptation through the
-Codex-compatible portions of upstream `v5.14.0`, while preserving the guided
-workflow wizard and the explicit Pi/Codex boundary.
+| Entry point | Responsibility |
+| --- | --- |
+| `desktop/Workflow.swift` | Project selection, agent settings, confirmation, progress, stop and results |
+| `desktop/bridge.mjs` | One private pipe per window, guided runs and cancellation |
+| `server.mjs` | Shared engine, MCP tools, durable state and Codex execution |
+| `anthropic-models.json`, `anthropic-review.mjs` | Shared Claude catalog and read-only review tools |
+| `desktop/AnthropicKeychain.swift` | Global Keychain profiles and authenticated Anthropic requests |
+| `scripts/build-mac.sh`, `scripts/package-mac.sh` | Universal app, icon, embedded marketplace and installer archive |
+| `desktop/Installa.command` | Current-user installation of both the app and the plugin |
+
+The desktop window launches the bundled bridge directly. A Codex chat uses
+the installed MCP copy. Rebuild the app and reinstall the plugin after engine
+changes. A running window and an existing chat may still use earlier code.
+The status bar counts settled tasks. Detailed reports are opt-in. The
+[README](README.md) includes setup and progress screenshots with sample data.
+
+## Validation checkpoint
+
+- 21 Node tests passed. The desktop bridge tests cover queue order, model
+  selection, write scope, synthesis and cancellation.
+- A read-only run on an isolated project snapshot completed through both
+  MCP and the native UI. The UI showed two concurrent Codex agents and one
+  final synthesis. All seven targeted project tests passed. Remote storage
+  and authenticated production behavior were outside the test.
+- The model catalog tests mock Anthropic responses. Account access may
+  vary. Never use live project data for a provider smoke test without consent.
+- Use an isolated HOME and CODEX_HOME for installer and reinstall checks.
+  Verify the installed MCP version and all eight tool names. Validate both
+  skill manifests, the plugin manifest, the ZIP and the app signature.
+- Local builds are ad-hoc signed. Public distribution still needs Developer ID
+  signing and Apple notarization. A Mac App Store variant would require
+  separate sandbox and installation design.
 
 ## Upstream dependency and attribution
 
 This project adapts Andrea "vekexasia" Baccega's
 [pi-extensible-workflows](https://github.com/vekexasia/pi-extensible-workflows).
-The comparison used for this checkpoint is upstream `v5.14.0` commit
-`0292536c0c106feb006ba622168cf0fb44c686f2`, reviewed on 2026-09-16.
+The comparison used for this checkpoint is upstream `v6.4.0` commit
+`a8c3e7384031316e14fa38a633d78a607023e9b5`, reviewed on 2026-12-13.
 
 The dependency is architectural and conceptual, not a runtime npm dependency.
 The workflow DSL, deterministic operation structure, parallel and pipeline
@@ -42,6 +68,12 @@ license type and includes explicit attribution in `README.md` and `NOTICE.md`.
   timeout, and progress label.
 - Persistent named multi-turn agents implemented with
   `agent.create({ name, ... }).send(...)` and Codex session resume.
+- Scripted `reviewLoop` with structured reviewer results and optional reviewer
+  transcript reuse.
+- Optional Claude reviewers through Anthropic's Messages API for
+  scripted and guided workflows. The packaged helper reads the active Keychain profile. An explicit `ANTHROPIC_API_KEY` takes precedence.
+- Opt-in workflow-wide Git worktrees for both launch tools and sandboxed
+  first-use setup.
 - Bounded concurrency and deterministic persisted operation keys.
 - FIFO admission in JavaScript call order when concurrency is bounded.
 - Background execution, compact terminal waiting, status, optional event
@@ -94,6 +126,12 @@ key families without renaming the original operation keys. Persistent handle
 turns use `agent/handle/<name>/turn:<n>` and store the Codex thread ID needed by
 the next turn.
 
+Version 0.5 adds a separate operation namespace for review loops. Worktree
+retries keep the original owner run ID and reuse its prepared checkout.
+Completed Anthropic reviews replay from the same operation records as Codex
+agent results. With `sharedReviewer: true`, the runtime reconstructs Claude's
+earlier review context from those results on resume and retry.
+
 Progress events are persisted, but MCP progress delivery remains disabled
 unless `progressUpdates: true` was explicitly selected. Background execution
 alone is never treated as progress consent.
@@ -102,34 +140,42 @@ alone is never treated as progress consent.
 
 The release handoff requires all of the following to pass:
 
-- `node --test`
-- `node --check server.mjs`
+- `npm test` (runs `node --test`)
+- Syntax checks for `server.mjs` and `anthropic-review.mjs`
 - Skill validation for both bundled skills
 - Plugin manifest validation
 - MCP initialize and `tools/list` smoke test
 - `git diff --check`
 - tracked-file secrets and temporary-artifact review
 
-The current suite contains 15 tests covering persistence, parallel execution,
+The suite covers persistence, parallel execution,
 resume, quiet and narrated background runs, Node runtime propagation, prompt
 validation, agent retry, lineage retry, retention, timeouts, stale-state guards,
 per-agent model selection in guided workflows, persistent handle turns, FIFO
-admission, workflow stop, and cancellation of outstanding work on failure.
+admission, workflow stop, cancellation, review-loop replay, and Git worktree
+setup, retry, failure cleanup, and retention. The Anthropic tests use a real
+Git checkout and mock Messages API calls. The live API requires a configured
+Anthropic key.
 
 ## Installation and pickup
 
-The local marketplace previously pointed to this checkout. After reinstalling
-or updating the plugin, start a new Codex task so the new `0.4.0` manifest,
-skills, and MCP tool schema are loaded.
+Use Node.js 22.19+, Git, Codex CLI with plugin support and Xcode on macOS.
+Run `./scripts/package-mac.sh`, extract `dist/Workflow-0.6.2-macOS.zip`
+and run `Installa.command`. The app lives in `~/Applications/Workflow.app`.
+Its embedded marketplace is `workflow-desktop`. Disable any duplicate
+development installation and start a fresh task. Configure the toolbar
+action separately for each project using **Azione Codex**.
 
-The source package remains marked `private` in `package.json` only to prevent
-accidental npm publication. The GitHub repository is intended to be public.
+The default Keychain profile preserves the legacy Opus account. Review
+prompts, Git status and requested excerpts go to Anthropic. Keep secrets
+out of inputs, logs, screenshots and package contents. Do not commit the
+built app, ZIP or local marketplace cache.
 
 ## Safe continuation
 
 Before adding upstream features, verify the latest upstream changelog and keep
 the Pi/Codex boundary explicit. Do not claim support for Trajectory, Herdr,
-worktrees, roles, budgets, or standalone subagents until a real Codex-native
+named or per-agent worktrees, roles, budgets, or standalone subagents until a real Codex-native
 implementation and persistence migration exist.
 
 Do not commit workflow-run directories, marketplace archives, secrets, cache

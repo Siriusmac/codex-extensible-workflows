@@ -3,3 +3,6 @@ node_modules/
 coverage/
 *.log
 .codex/workflow-runs/
+/desktop/Workflow.app/
+/generated_images/
+/dist/

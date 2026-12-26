@@ -1,0 +1,10 @@
+{
+  "name": "workflow-desktop",
+  "interface": {"displayName": "Workflow Desktop"},
+  "plugins": [{
+    "name": "codex-extensible-workflows",
+    "source": {"source":"local", "path":"./plugins/workflow"},
+    "policy": {"installation":"AVAILABLE", "authentication":"ON_INSTALL"},
+    "category": "Developer Tools"
+  }]
+}

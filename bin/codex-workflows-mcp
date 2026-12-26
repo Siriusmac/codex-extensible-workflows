@@ -1,5 +1,7 @@
 #!/bin/sh
 
+PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH
 if [ -n "${CODEX_WORKFLOWS_NODE:-}" ] && [ -x "${CODEX_WORKFLOWS_NODE}" ]; then
   workflow_node="${CODEX_WORKFLOWS_NODE}"
 elif command -v node >/dev/null 2>&1; then

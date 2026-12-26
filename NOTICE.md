@@ -19,7 +19,8 @@ agents, deterministic call-order admission, and cancellation of active child
 processes. Their implementation uses Codex CLI session resume and MCP lifecycle
 tools rather than Pi session APIs.
 
-Codex-specific work in this repository includes the declarative
+Codex-specific work includes the native SwiftUI frontend, the macOS installer
+that bundles the app and plugin, the Keychain helper, the declarative
 `workflow_run_guided` tool, the conversational `codex-workflow-wizard`, explicit
 opt-in progress reporting, compact MCP-safe terminal waiting, Codex CLI option
 mapping, and bundled Node runtime propagation.

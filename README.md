@@ -3,23 +3,74 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Upstream: pi-extensible-workflows](https://img.shields.io/badge/upstream-pi--extensible--workflows-blue)](https://github.com/vekexasia/pi-extensible-workflows)
 
-Deterministic, resumable multi-agent workflow orchestration for Codex.
+**Workflow is a native macOS frontend for running multi-agent workflows with Codex.**
+One ZIP contains the SwiftUI app, the Codex plugin and a user-level installer.
+Set the goal, assign each agent a role and model, and follow the run without
+writing a prompt to launch it. The plugin also exposes a conversational wizard
+and a scripting interface inside Codex.
 
-> [!IMPORTANT]
-> This project is an independent Codex adaptation of Andrea "vekexasia"
-> Baccega's original
-> [pi-extensible-workflows](https://github.com/vekexasia/pi-extensible-workflows).
-> The workflow authoring model, deterministic operation structure, persistence
-> concepts, parallel and pipeline composition, and recovery direction originate
-> in that project. This repository is not an official upstream distribution and
-> is not affiliated with vekexasia, Pi, or OpenAI.
+This is an independent MIT-licensed adaptation of Andrea "vekexasia" Baccega’s
+[pi-extensible-workflows](https://github.com/vekexasia/pi-extensible-workflows).
+The [upstream comparison](#upstream-relationship) and [NOTICE](NOTICE.md)
+describe which concepts came from Pi and how the Codex runtime differs.
 
-There is no runtime package dependency on the Pi project. Pi-specific host
-integration is replaced by a Codex plugin, a local MCP server, and separate
-non-interactive `codex exec --json` processes. Both projects use the MIT
-License; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+## A workflow in two views
 
-## Quick start
+| Configure the team | Follow execution |
+| --- | --- |
+| [![Workflow setup showing two agents and a final synthesis](docs/screenshots/setup.png)](docs/screenshots/setup.png) | [![One task finished, one running and synthesis waiting](docs/screenshots/progress.png)](docs/screenshots/progress.png) |
+| Select a project, edit assignments and choose models. | See which tasks have finished and which are waiting. |
+
+Screenshots show the Italian interface with sample data. Select either image
+to see it at full size.
+
+## Install the app and plugin together
+
+The 0.6.2 preview targets macOS 15 or later on Apple silicon and Intel.
+Install Git, Node.js 22.19+ and a signed-in Codex CLI with plugin support.
+The installer also checks for the Node runtime bundled with ChatGPT.
+
+1. Extract the entire `Workflow-0.6.2-macOS.zip` archive. If you have the
+   source checkout, [build the ZIP locally](#development-and-validation).
+2. Quit Workflow and open `Installa.command` alongside `Workflow.app`.
+   It copies the app to `~/Applications`, registers the bundled
+   `workflow-desktop` marketplace and installs
+   `codex-extensible-workflows@workflow-desktop` for the current user.
+3. Start a fresh Codex task to load the plugin. If an earlier copy from
+   another marketplace is active, disable that copy to avoid duplicate tools.
+4. Open Workflow and choose **Cambia progetto…** to select a trusted Git
+   checkout. Use **Impostazioni Anthropic…** only if you want Claude reviews.
+
+> [!NOTE]
+> The preview is ad-hoc signed. Apple has not notarized it and Gatekeeper
+> may block downloaded copies. The repository contains source and packaging
+> scripts. The generated app and ZIP are excluded from Git.
+
+## Run from the native app
+
+For a first run, give one agent a code review and a second agent a test plan.
+Keep **Solo lettura** selected and use **Avvia workflow** to confirm the plan.
+Enable **Resoconto in diretta** for interim results and a timestamped log.
+The progress bar counts settled tasks, including failures. Final synthesis
+starts after the parallel tasks succeed.
+
+- Configure 1–16 agents. Toggle individual assignments or the final synthesis.
+  Codex model choices come from the local cache.
+- Only the first active agent can be granted write access, and only if it
+  uses Codex. Other agents may observe partial changes. A separate Git worktree
+  starts from committed HEAD and excludes uncommitted edits.
+- Keep the window open until the run finishes. **Interrompi** cancels the run.
+  Results stay in the window and under `.codex/workflow-runs/` in the project.
+  Exclude this directory from version control.
+- To launch from the project toolbar, choose **Azione Codex → Copia comando**.
+  Add a **Workflow** action in the project's [local environment](https://developers.openai.com/codex/app/local-environments/)
+  and paste the command. Keep the machine-specific command local.
+
+The app talks to a private Node process over pipes. The plugin exposes the
+same workflow engine through a local stdio MCP server. Each Codex agent runs
+in a separate `codex exec --json` process. Desktop results stay out of chat.
+
+## Run from Codex
 
 After installing the plugin, ask Codex:
 
@@ -90,8 +141,8 @@ const reviews = await parallel("review", {
 return agent(prompt("Prioritize:\n{reviews}", { reviews }));
 ```
 
-Supported workflow globals are `agent`, `parallel`, `pipeline`, `prompt`, and
-`log`. Per-agent options include `model`, `sandbox`, `approvalPolicy`,
+Supported workflow globals include `agent`, `parallel`, `pipeline`, `prompt`,
+`log`, and `reviewLoop`. Per-agent options include `model`, `sandbox`, `approvalPolicy`,
 `reasoningEffort`, `outputSchema`, `retries`, `timeoutMs`, and `label`.
 
 When one specialist should retain its Codex transcript across several turns,
@@ -105,6 +156,60 @@ return reviewer.send(prompt("Verify these fixes:\n{findings}", { findings }));
 
 Handle turns use stable operation keys and resume the previous Codex thread.
 Completed turns are replayed from persisted state without contacting the model.
+
+### Review loops
+
+```js
+return reviewLoop({ task: args.task, maxIterations: 3, sharedReviewer: true });
+```
+
+The same developer handles every iteration. The read-only reviewer starts a
+fresh session on each round by default. Set `sharedReviewer: true` to keep its
+transcript across rounds. The loop returns `{ pass, iterations, devResult, review }`
+when the review passes or the iteration limit is reached (five by default).
+
+#### Claude reviewers
+
+Available API IDs: `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2`, `claude-opus-5-5`. Availability and billing depend on the account.
+Open **Impostazioni Anthropic** in Workflow to save or switch the global
+Keychain profile. An empty field activates an existing profile. The default
+uses the legacy account for Opus 5.5. macOS may request Keychain access
+when the helper changes. An explicit `ANTHROPIC_API_KEY` overrides Keychain
+for that process. Use this environment variable for non-macOS hosts.
+Keys never belong in the repository or workflow inputs.
+
+```js
+return reviewLoop({ task: args.task, reviewerModel: "claude-sonnet-5-6", maxIterations: 3 });
+```
+
+For guided workflows, select a model on an individual review task.
+Use `agent("Review the pending changes", { model: "claude-opus-5-6" })`
+for a standalone scripted review.
+
+The developer still runs in Codex. The plugin sends the review prompt, Git
+status and requested diffs or file excerpts to Anthropic's Messages API using
+the configured key. Claude can inspect the checkout through read-only tools.
+Running tests and editing files are developer-agent tasks. With
+`sharedReviewer: true`, the plugin supplies Claude with earlier review results
+alongside the current checkout context. Completed reviews replay from workflow
+state during resume or retry.
+
+### Git worktrees
+
+Set `worktree: true` on either launch tool to run all agents in one dedicated
+Git worktree checked out at the launch repository's committed `HEAD`. Use the
+original `cwd` for status, wait, resume, and retry. Status and wait report the
+worktree path as `worktreeDirectory`. Resume and retry reuse the same worktree
+and completed agent results.
+
+The optional `worktreeSetup` array runs trusted shell commands in order inside
+the new worktree before any agent starts. It requires the Codex CLI workspace
+sandbox with managed permissions and `/bin/sh` on macOS or Linux. Commands
+receive `CODEX_WORKFLOWS_WORKTREE_PATH` and `CODEX_WORKFLOWS_SOURCE_ROOT`, with
+a ten-minute timeout per command. A failed setup removes the incomplete checkout
+and records `WORKTREE_FAILED`. The plugin keeps ready worktrees for inspection
+and recovery, including when terminal-run retention is enabled. After preserving
+the changes you need, remove the worktree with `git worktree remove <path>`.
 
 ## MCP tools
 
@@ -121,8 +226,8 @@ The plugin exposes eight local MCP tools:
 - `workflow_stop`: stop a run active in the current MCP server and terminate
   its running Codex child processes.
 
-Each ordinary `agent(...)` launches a non-interactive Codex session; named
-handle turns resume their prior session. Runs are stored in
+Codex agents launch non-interactive sessions, and named handle turns resume
+their prior session. Claude reviews use the Anthropic API. Runs are stored in
 `<cwd>/.codex/workflow-runs/<runId>/`.
 
 ## Quiet execution and progress
@@ -140,8 +245,8 @@ Events report operational state and outcomes, not hidden model reasoning.
 
 ## Upstream relationship
 
-The comparison below is based on upstream `v5.14.0` at commit
-`0292536c0c106feb006ba622168cf0fb44c686f2`, reviewed on 2026-09-16. Consult
+The comparison below is based on upstream `v6.4.0` at commit
+`a8c3e7384031316e14fa38a633d78a607023e9b5`, reviewed on 2026-12-13. Consult
 the [upstream repository](https://github.com/vekexasia/pi-extensible-workflows)
 and its [changelog](https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md)
 for later changes.
@@ -158,6 +263,8 @@ for later changes.
 - Call-order admission under bounded concurrency and cancellation of running
   agent work when a workflow is stopped or fails.
 - Trusted workflow scripts and JSON-compatible final results.
+- Review loops with persistent developers and optional persistent reviewers.
+- One Git worktree per run lineage with one-time setup.
 
 ### Pi-specific capabilities not implemented in this Codex adaptation
 
@@ -201,7 +308,7 @@ equivalent stable interface with compatible safety and persistence semantics.
   managers even when the system shell has no global Node.js installation.
 - `CODEX_BIN` and `CODEX_WORKFLOWS_NODE` overrides for desktop and local setups.
 
-## Requirements
+## Runtime requirements
 
 - Codex CLI available as `codex`, or its path supplied through `CODEX_BIN`.
 - Node.js 22.19 or newer.
@@ -209,24 +316,23 @@ equivalent stable interface with compatible safety and persistence semantics.
 
 ## Development and validation
 
+Use Node.js 22.19+ for the engine tests. The macOS build also requires Xcode
+with Swift and the macOS SDK. From the repository root, run the commands
+for the steps you need.
+
 ```sh
 npm test
+./Workflow.command --build-only
+./Workflow.command "$PWD"
+./scripts/package-mac.sh
 ```
 
-The package remains marked `private` in `package.json` to prevent accidental
-npm publication. That flag does not restrict the GitHub repository's public
-visibility.
+The build produces `desktop/Workflow.app`. Packaging writes
+`dist/Workflow-0.6.2-macOS.zip`. Rebuild after changing embedded engine files.
+The npm package is private to prevent accidental npm publication.
 
-## Project status
-
-Version 0.4 is a working community adaptation with persistence, background
-execution, quiet waits, optional progress, guided and scripted launches,
-per-agent model selection, persistent multi-turn agents, deterministic
-admission, stop, retry, timeout, resume, and retention support. It is not a
-drop-in replacement for the full Pi package.
-
-See [HANDOFF.md](HANDOFF.md) for the current implementation checkpoint and
-[CHANGELOG.md](CHANGELOG.md) for release history.
+See [HANDOFF.md](HANDOFF.md) for the current checkpoint, validation and
+distribution limits, and [CHANGELOG.md](CHANGELOG.md) for version history.
 
 ## License and attribution
 
