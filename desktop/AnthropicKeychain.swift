@@ -18,8 +18,12 @@ func parameters(_ profile:Int) -> [String:Any] {
   kSecAttrSynchronizable as String:false
 ]
 }
+let storageKey = profileKey + ".local"
+var local = preferences.bool(forKey:storageKey)
+var file = LocalKey(openAI:openAI,profile:active)
 var query = parameters(active)
 func readKey() -> Data? {
+  if local { return file.read() }
   var q = query
   q[kSecReturnData as String] = true
   var item: CFTypeRef?
@@ -78,10 +82,8 @@ if CommandLine.arguments.count == 2 {
   case "--openai": break
   case "--messages", "--responses": send(FileHandle.standardInput.readDataToEndOfFile())
   case "--profile", "--openai-profile":
-    var metadata = query
-    metadata[kSecReturnAttributes as String] = true
-    let found = SecItemCopyMatching(metadata as CFDictionary,nil) == errSecSuccess
-    print(profiles[active] + (found ? " · Chiave presente" : " · Chiave non disponibile"))
+    // Never query Keychain just to open Settings.
+    print(profiles[active] + (local ? (file.read() == nil ? " · File non disponibile" : " · File locale") : " · Portachiavi"))
     exit(0)
   case "--check": exit(readKey()?.isEmpty == false ? 0 : 3)
   default: exit(2)
@@ -100,27 +102,45 @@ edit.submenu = submenu
 app.mainMenu = menu
 let dialog = NSAlert()
 dialog.messageText = "Impostazioni " + provider
-let help = "Scegli un profilo per tutti i progetti. Lascia vuoto il campo per usare una chiave già salvata. Una nuova chiave sostituisce quella del profilo scelto."
+let help = "Il file locale è in chiaro e può essere letto da altre app del tuo utente. Per cambiare archivio reinserisci la chiave. Il campo vuoto usa solo una chiave già presente nell’archivio selezionato. La copia precedente rimane al suo posto."
 dialog.informativeText = help
-let box = NSView(frame:NSRect(x:0,y:0,width:350,height:68))
-let picker = NSPopUpButton(frame:NSRect(x:0,y:36,width:350,height:28))
+let box = NSView(frame:NSRect(x:0,y:0,width:400,height:108))
+let picker = NSPopUpButton(frame:NSRect(x:0,y:78,width:400,height:28))
 picker.addItems(withTitles:profiles)
 picker.selectItem(at:active)
-let field = NSSecureTextField(frame:NSRect(x:0,y:0,width:350,height:26))
+let storage = NSPopUpButton(frame:NSRect(x:0,y:40,width:400,height:28))
+storage.addItems(withTitles:["Portachiavi di macOS","File locale · senza Portachiavi","Elimina il file locale del profilo…"])
+storage.selectItem(at:local ? 1 : 0)
+box.addSubview(storage)
+let field = NSSecureTextField(frame:NSRect(x:0,y:0,width:400,height:26))
 field.placeholderString = "Chiave API " + provider
 box.addSubview(picker)
 box.addSubview(field)
 dialog.accessoryView = box
-dialog.addButton(withTitle:"Salva e attiva")
+dialog.addButton(withTitle:"Continua")
 dialog.addButton(withTitle:"Annulla")
 dialog.window.initialFirstResponder = field
 func activate() -> Never {
+  preferences.set(local, forKey:storageKey)
   preferences.set(picker.indexOfSelectedItem, forKey:profileKey)
   exit(preferences.synchronize() ? 0 : 5)
 }
 while true {
   guard dialog.runModal() == .alertFirstButtonReturn else {exit(1)}
-  query = parameters(picker.indexOfSelectedItem)
+  let selected = picker.indexOfSelectedItem
+  query = parameters(selected)
+  file = LocalKey(openAI:openAI,profile:selected)
+  local = storage.indexOfSelectedItem == 1
+  if storage.indexOfSelectedItem == 2 {
+    let confirm = NSAlert()
+    confirm.messageText = "Eliminare la chiave locale " + provider + " · " + profiles[selected] + "?"
+    confirm.informativeText = "La copia nel Portachiavi resta invariata. Se il file è attivo dovrai riconfigurare la chiave."
+    confirm.addButton(withTitle:"Annulla")
+    confirm.addButton(withTitle:"Elimina")
+    guard confirm.runModal() == .alertSecondButtonReturn else { continue }
+    do { try file.remove(); exit(0) }
+    catch { dialog.informativeText = "File locale assente o non eliminabile."; continue }
+  }
   let key = field.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
   field.stringValue = ""
   if key.isEmpty {
@@ -133,6 +153,16 @@ while true {
     continue
   }
   let data = Data(key.utf8)
+  if local {
+    do {
+      try file.save(data)
+      guard file.read() == data else { throw CocoaError(.fileWriteUnknown) }
+      activate()
+    } catch {
+      dialog.informativeText = "Impossibile salvare il file privato. Verifica i permessi di Application Support."
+      continue
+    }
+  }
   let value = [kSecValueData as String:data]
   var status = SecItemAdd(query.merging(value){_,v in v} as CFDictionary,nil)
   if status == errSecDuplicateItem {status = SecItemUpdate(query as CFDictionary,value as CFDictionary)}

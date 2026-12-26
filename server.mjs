@@ -7,6 +7,7 @@ import { execFile, spawn } from "node:child_process";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { measure } from "./usage.mjs";
 import { claudeCode } from "./claude-code.mjs";
 import { isAnthropic, reviewWithClaude } from "./anthropic-review.mjs";
 
@@ -349,7 +350,7 @@ async function prepareWorktree(cwd, directory, setup, signal) {
   }
 }
 
-async function codexAgent(promptText, options, runtime, resumeThreadId) {
+async function codexAgent(promptText, options, runtime, resumeThreadId, key) {
   assertString(promptText, "agent prompt");
   assertObject(options, "agent options");
   const retries = options.retries ?? 0;
@@ -426,21 +427,23 @@ async function codexAgent(promptText, options, runtime, resumeThreadId) {
       });
     });
 
+    let threadId;
+    let reported = false;
+    for (const line of execution.stdout.split("\n")) {
+      let event;
+      try { event = JSON.parse(line); } catch { continue; }
+      if (event?.type === "thread.started" && typeof event.thread_id === "string") threadId = event.thread_id;
+      if (event?.type === "turn.completed") {
+        runtime.onUsage?.(key, measure("codex", model ?? runtime.codexHint, event));
+        reported = true;
+      }
+    }
+    if (!reported) runtime.onUsage?.(key, null);
     if (execution.aborted || runtime.signal.aborted) {
       throw runtime.signal.reason ?? new Error("Workflow stopped");
     }
     if (execution.code === 0 && !execution.timedOut) {
       const text = (await readFile(outputPath, "utf8")).trim();
-      let threadId;
-      for (const line of execution.stdout.split("\n")) {
-        if (!line.trim()) continue;
-        try {
-          const event = JSON.parse(line);
-          if (event.type === "thread.started" && typeof event.thread_id === "string") threadId = event.thread_id;
-        } catch {
-          // Preserve compatibility if Codex emits a non-JSON diagnostic line.
-        }
-      }
       const value = options.outputSchema ? JSON.parse(text) : text;
       return { value, threadId: threadId ?? resumeThreadId, attempts: attempt };
     }
@@ -466,7 +469,7 @@ function route(options) {
   return engine;
 }
 
-async function externalAgent(agentPrompt, options, runtime, engine) {
+async function externalAgent(agentPrompt, options, runtime, engine, key) {
   assertString(agentPrompt, "agent prompt");
   if (engine !== "claude" && options.sandbox !== undefined && options.sandbox !== "read-only") {
     throw new Error("Direct API access is read-only.");
@@ -484,7 +487,8 @@ async function externalAgent(agentPrompt, options, runtime, engine) {
       ? runtime.signal
       : AbortSignal.any([runtime.signal, AbortSignal.timeout(timeoutMs)]);
     try {
-      const request = { model: options.model, cwd: runtime.cwd, outputSchema: options.outputSchema, signal };
+      const onResponse = data => runtime.onUsage?.(key, measure(engine, options.model, data));
+      const request = { onResponse, model: options.model, cwd: runtime.cwd, outputSchema: options.outputSchema, signal };
       const value = engine === "claude"
         ? await claudeCode(agentPrompt, {...request, sandbox: options.sandbox ?? "read-only", env: agentEnvironment()})
         : await reviewWithClaude(agentPrompt, {...request, openAI: engine === "openai"});
@@ -557,8 +561,8 @@ function workflowGlobals(runtime) {
       }
       runtime.onAgent?.(key, "running");
       const result = engine === "codex"
-        ? await codexAgent(agentPrompt, options, runtime, resumeThreadId)
-        : await externalAgent(agentPrompt, options, runtime, engine);
+        ? await codexAgent(agentPrompt, options, runtime, resumeThreadId, key)
+        : await externalAgent(agentPrompt, options, runtime, engine, key);
       runtime.state.operations[key] = {
         state: "completed",
         value: result.value,
@@ -970,6 +974,8 @@ async function executeWorkflow({ state, cwd, sourceRoot, paths, worktreeDirector
     semaphore: new Semaphore(state.defaults.concurrency),
     signal: executionController.signal,
     onAgent: lifecycle.onAgent,
+    onUsage: lifecycle.onUsage,
+    codexHint: lifecycle.codexHint,
     beforeWrite: lifecycle.beforeWrite,
     inFlight: new Set(),
     fileCounter: 1,

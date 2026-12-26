@@ -48,7 +48,7 @@ export async function manage(provider, binary, action, resources=source) {
   const env = {...process.env};
   for (const key of ["OPENAI_API_KEY","ANTHROPIC_API_KEY","CODEX_API_KEY","ANTHROPIC_AUTH_TOKEN"]) delete env[key];
   const run = async (...args) => {
-    const child = exec(binary,args,{cwd:home,env,timeout:args.includes("list") || args.includes("--version") ? 5000 : 30000,killSignal:"SIGKILL",maxBuffer:8*1024*1024});
+    const child = exec(binary,args,{cwd:home,env,timeout:args.includes("auth") || args.includes("list") || args.includes("--version") ? 5000 : 30000,killSignal:"SIGKILL",maxBuffer:8*1024*1024});
     child.child.stdin.end();
     return (await child).stdout;
   };
@@ -69,11 +69,20 @@ export async function manage(provider, binary, action, resources=source) {
     }));
     return inventory(results.flat(),id);
   }
+  let loggedIn;
+  if (!codex) {
+    delete env.CLAUDECODE;
+    const raw = await run("auth","status","--json").catch(error => error.stdout);
+    try {
+      const status = JSON.parse(raw);
+      if (typeof status.loggedIn === "boolean") loggedIn = status.loggedIn;
+    } catch { /* Older clients may not expose login status. */ }
+  }
   const old = await read();
   const prior = old.current;
   const diff = compare(available,prior?.version);
   function report({current,others},message) {
-    return {cli,available,installed:current?.version ?? null,active:current?.active ?? false,
+    return {cli,loggedIn,available,installed:current?.version ?? null,active:current?.active ?? false,
       outdated:compare(available,current?.version)===1,
       duplicates:others.map(p=>p.id+" · "+p.version+" · "+p.scope+(p.active?" · attivo":" · disattivato")),
       message};

@@ -30,8 +30,12 @@ extension Session {
         guard p.runModal() == .OK, let url = p.url?.resolvingSymlinksInPath(), url != home else { return }
         edit = projects.first(where:{$0.path == url.path}) ?? Project(path:url.path,github:Project.origin(url))
     }
+    func updateReview(_ review:Project.Review, for path:String) {
+        guard let i = projects.firstIndex(where:{$0.path == path}), review.preferred(over:projects[i].review) else { return }
+        projects[i].review = review
+    }
     func saveProject(_ item:Project) {
-        if let i = projects.firstIndex(where:{$0.id == item.id}) { projects[i] = item }
+        if let i = projects.firstIndex(where:{$0.id == item.id}) { projects[i].github = item.github }
         else { projects.append(item) }
         openProject(item.path)
     }
@@ -76,8 +80,30 @@ struct Sidebar: View {
         List(selection:Binding<String?>(get:{s.selected?.id},set:{s.openProject($0)})) {
             Section("Progetti") {
                 ForEach(s.projects) { item in
-                    Label(item.name,systemImage:item.available ? "folder" : "folder.badge.questionmark")
-                        .lineLimit(1).truncationMode(.middle).help(item.path).tag(item.path)
+                    HStack(spacing:6) {
+                        Label(item.name,systemImage:item.available ? "folder" : "folder.badge.questionmark")
+                            .lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength:0)
+                        if let review = item.review {
+                            HStack(spacing:3) {
+                                if review.state != "completed" {
+                                    Image(systemName:review.state == "stopped" ? "stop.circle" : "exclamationmark.triangle")
+                                }
+                                Text(review.date,format:.dateTime.day().month(.twoDigits).year(.twoDigits))
+                            }
+                            .font(.caption).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                            .accessibilityElement(children:.ignore)
+                            .accessibilityLabel(review.title + " " + review.date.formatted())
+                            .help(review.title + " · " + review.date.formatted())
+                        } else {
+                            Text("—").foregroundStyle(.secondary).help("Nessuna revisione")
+                        }
+                    }
+                    .task(id:item.path) {
+                        let found = await Task.detached(priority:.utility) { item.history() }.value
+                        if !Task.isCancelled, let found { s.updateReview(found,for:item.path) }
+                    }
+                    .help(item.path).tag(item.path)
                         .contextMenu {
                             Button("Modifica collegamento GitHub…") { s.edit = item }
                             Button("Mostra nel Finder") { NSWorkspace.shared.selectFile(nil,inFileViewerRootedAtPath:item.path) }.disabled(!item.available)
@@ -87,7 +113,7 @@ struct Sidebar: View {
                 }
             }
         }.listStyle(.sidebar).disabled(!s.phase.isEmpty)
-         .navigationSplitViewColumnWidth(min:198,ideal:235,max:360)
+         .navigationSplitViewColumnWidth(min:220,ideal:270,max:400)
          .toolbar {
             ToolbarItem(placement:.primaryAction) {
                 Button("Aggiungi progetto",systemImage:"plus") { s.addProject() }

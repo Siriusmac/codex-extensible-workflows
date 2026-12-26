@@ -4,6 +4,17 @@ This changelog covers the independent Codex adaptation. The original project
 has its own release history at
 https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md.
 
+## Unreleased · 0.9.3 (build 14)
+
+- Offer local API key files independently for Anthropic and OpenAI and skip background Claude CLI checks in API mode.
+- Request one additional metered summary with tools disabled after an empty Anthropic end turn.
+- Show the latest review date in the sidebar with a separate indicator for unsuccessful attempts.
+
+### Included from the 0.9.2 local build
+
+- Show per-agent and per-review token consumption and estimated USD in the Mac app.
+- Check Claude Code login separately from API access and classify CLI errors locally.
+
 ## [0.9.1](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.1) - 2026-12-26
 
 - Show the installed version in Diagnostics when it matches the latest stable GitHub release.

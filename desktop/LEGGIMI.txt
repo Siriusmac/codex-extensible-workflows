@@ -1,4 +1,4 @@
-Extensible Workflows 0.9.1 • Anteprima locale per macOS 15+, solo Apple Silicon
+Extensible Workflows 0.9.3 • Anteprima locale per macOS 15+, solo Apple Silicon
 
 1. Servono Git e Node.js 22.19 o successivo. È supportato il runtime di ChatGPT.
    Per usare gli agenti CLI, installa Codex o Claude Code e accedi dal client
@@ -16,14 +16,20 @@ Extensible Workflows 0.9.1 • Anteprima locale per macOS 15+, solo Apple Silico
    avevi una versione precedente. Apri una nuova sessione in Codex oppure
    usa /workflow:start in Claude Code. I link per il download sono nella
    finestra Impostazioni. Passare alle API conserva i plugin installati.
-   Puoi configurare due profili indipendenti. Una chiave salvata nel Portachiavi
-   vale per tutti i progetti. Per attivare un profilo esistente lascia vuoto
-   il campo. OPENAI_API_KEY e ANTHROPIC_API_KEY hanno la precedenza per le
+   In Configura scegli Portachiavi o File locale per ciascun fornitore.
+   Il file è in chiaro e altre app del tuo utente possono leggerlo.
+   Reinserisci la chiave per cambiare archivio. La copia precedente rimane.
+   Puoi eliminare il file da Configura. La scelta vale per tutti i progetti.
+   Lascia vuoto il campo per usare una chiave già presente nello stesso archivio.
+   OPENAI_API_KEY e ANTHROPIC_API_KEY hanno la precedenza per le
    relative API. macOS può chiedere di autorizzare il nuovo helper.
 
 4. Aggiungi una cartella locale con + o ⌘O. Puoi confermare o modificare
    l’indirizzo GitHub senza cambiare il remote Git. Il menu contestuale
    consente di rimuovere un progetto dall’elenco senza eliminarne i file.
+   La data indica l’ultima revisione completata. Se manca, un simbolo indica
+   l’ultimo tentativo fallito o interrotto. Una risposta vuota di Claude può
+   comportare una richiesta API aggiuntiva per ottenere il riepilogo.
    L’elenco resta salvato. Le bozze degli incarichi durano fino alla chiusura.
 
 5. Per ciascun agente scegli ambiente e modello. Le CLI usano il proprio
@@ -34,6 +40,10 @@ Extensible Workflows 0.9.1 • Anteprima locale per macOS 15+, solo Apple Silico
    Il worktree separato parte da HEAD ed esclude le modifiche locali.
    Mantieni aperta la finestra. Per ripetere solo i passaggi falliti usa
    Riprova incarichi falliti. Controlla il diff se un esecutore si è interrotto.
+   Il riepilogo mostra i token per agente e per sessione, inclusi i nuovi
+   tentativi. Con il resoconto in diretta puoi seguire i consumi durante
+   il lavoro. La stima in dollari può differire dagli addebiti effettivi,
+   soprattutto se usi un abbonamento. Una nuova revisione azzera il contatore.
    I risultati sono in .codex/workflow-runs/ del progetto.
 
 6. In Impostazioni → Aggiornamenti e diagnostica trovi le versioni installate
@@ -45,6 +55,7 @@ Extensible Workflows 0.9.1 • Anteprima locale per macOS 15+, solo Apple Silico
    L’installazione richiede conferma e una release immutabile con digest valido.
    Salva le bozze prima di riavviare.
 
+Prima di disinstallare elimina eventuali file locali da Configura.
 Per disinstallare rimuovi i plugin codex-extensible-workflows@workflow-desktop
 e workflow@workflow-desktop dai rispettivi client, rimuovi i marketplace locali
 e sposta l’app nel Cestino. Le chiavi rimangono nel Portachiavi, nei servizi

@@ -32,7 +32,7 @@ An optional executor uses a CLI and needs explicit write approval before launch.
 An optional verifier runs last in read-only mode. Explain that reports and code
 can cross providers. For Anthropic API reviews, supported models include `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2`, `claude-opus-5-5`.
 Set the exact requested ID on the task and use `sandbox: "read-only"`.
-The desktop package uses the active macOS Keychain profile unless
+The desktop package uses the active macOS credential profile (Keychain or local file) unless
 `ANTHROPIC_API_KEY` is set. Explain that review context goes to Anthropic.
 Keep credentials out of prompts and workflow inputs.
 

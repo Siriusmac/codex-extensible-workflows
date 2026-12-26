@@ -3,6 +3,7 @@ import Foundation
 struct Project: Identifiable, Codable, Equatable {
     let path: String
     var github: String
+    var review: Review?
     var id: String { path }
     var folder: URL { URL(fileURLWithPath:path, isDirectory:true) }
     var name: String { folder.lastPathComponent }
@@ -44,5 +45,52 @@ struct Project: Identifiable, Codable, Equatable {
         guard let data = defaults.data(forKey:"projects"),
               let items = try? JSONDecoder().decode([Project].self,from:data) else { return [] }
         return items.filter { $0.path.hasPrefix("/") && repository($0.github) == $0.github }
+    }
+}
+
+extension Project {
+    struct Review: Codable, Equatable, Sendable {
+        let date: Date
+        let state: String
+        var title: String {
+            switch state {
+            case "completed": "Ultima revisione"
+            case "stopped": "Tentativo interrotto"
+            default: "Tentativo fallito"
+            }
+        }
+        func preferred(over old: Review?) -> Bool {
+            guard let old else { return true }
+            if (state == "completed") != (old.state == "completed") { return state == "completed" }
+            return date > old.date
+        }
+    }
+
+    // Decode just the run header, never load or run project scripts.
+    private struct Header: Decodable {
+        struct Arguments: Decodable { let tasks: [TaskInfo] }
+        struct TaskInfo: Decodable { let id: String }
+        let state: String
+        let updatedAt: Double
+        let args: Arguments
+    }
+    func history() -> Review? {
+        let root = folder.resolvingSymlinksInPath().appendingPathComponent(".codex/workflow-runs")
+        guard root.resolvingSymlinksInPath().path == root.path,
+              let runs = try? FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:.skipsHiddenFiles) else { return nil }
+        var best: Review?
+        for run in runs {
+            let url = root.appendingPathComponent(run.lastPathComponent).appendingPathComponent("state.json")
+            guard url.resolvingSymlinksInPath().path == url.path,
+                  let info = try? url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey]),
+                  info.isRegularFile == true, let size = info.fileSize, size <= 16_777_216,
+                  let data = try? Data(contentsOf:url,options:.mappedIfSafe),
+                  let header = try? JSONDecoder().decode(Header.self,from:data),
+                  !header.args.tasks.isEmpty, ["completed","failed","stopped"].contains(header.state),
+                  header.updatedAt > 0, header.updatedAt <= Date().timeIntervalSince1970 * 1000 else { continue }
+            let review = Review(date:Date(timeIntervalSince1970:header.updatedAt / 1000),state:header.state)
+            if review.preferred(over:best) { best = review }
+        }
+        return best
     }
 }

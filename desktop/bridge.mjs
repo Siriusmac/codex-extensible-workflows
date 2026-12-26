@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { runGuidedWorkflow, retryWorkflow } from "../server.mjs";
 
@@ -12,6 +15,31 @@ process.stdout.on("error", stop);
 input.on("close", stop);
 let form, approve, failed, busy = false;
 
+// One bridge per review, including retries. Replayed results never emit usage.
+const meters = new Map();
+function record(index, delta, hint = false) {
+  const meter = meters.get(index) ?? {input:0,output:0,cached:0,usd:0,reported:0,priced:0,partial:false,hint:false};
+  meters.set(index,meter);
+  if (delta) {
+    for (const field of ["input","output","cached"]) meter[field] += delta[field];
+    meter.reported++;
+    if (delta.usd != null) {
+      meter.usd += delta.usd;
+      meter.priced++;
+      meter.hint ||= hint;
+    }
+  } else meter.partial = true;
+  send({index,state:"usage",usage:meter});
+}
+
+function codexHint() {
+  try {
+    const dir = process.env.CODEX_HOME || join(homedir(),".codex");
+    const top = readFileSync(join(dir,"config.toml"),"utf8").split(/^\s*\[/m)[0];
+    return top.match(/^\s*model\s*=\s*["']([a-z0-9.-]+)["']/m)?.[1];
+  } catch { return undefined; }
+}
+
 async function execute(snapshot) {
   busy = true;
   failed = null;
@@ -23,7 +51,15 @@ async function execute(snapshot) {
     const synthesis = form.summary ? task(form.summary, -1) : false;
     const executor = form.executor && task(form.executor, -2);
     const verifier = form.verifier && task(form.verifier, -3);
+    const plan = [...tasks,synthesis,executor,verifier].filter(Boolean);
+    const indexOf = key => key.startsWith("agent/") ? tasks.length + Number(key.slice(6)) - 1
+      : tasks.findIndex(t => key === "parallel/guided/" + t.id + "/agent/1");
     const lifecycle = {
+      codexHint: codexHint(),
+      onUsage(key, delta) {
+        const i = indexOf(key);
+        if (plan[i]) record(i, delta, plan[i].engine === "codex" && !plan[i].model);
+      },
       signal: controller.signal,
       failedSnapshot: snapshot,
       onFailure(state) { failed = state; },
@@ -42,8 +78,8 @@ async function execute(snapshot) {
         });
       },
       onAgent(key, state, value) {
-        const index = key.startsWith("agent/") ? tasks.length + Number(key.slice(6)) - 1
-          : tasks.findIndex(t => key === "parallel/guided/" + t.id + "/agent/1");
+        const index = indexOf(key);
+        if (plan[index] && ["failed","stopped"].includes(state)) record(index,null);
         if (index >= 0) send({ index, state, text: value === undefined ? undefined : String(value) });
       },
     };

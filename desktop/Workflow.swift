@@ -76,7 +76,32 @@ struct FormData: Encodable {
     var verifier: Agent?
     var worktree = false
 }
+struct Consumption: Decodable {
+    var input = 0, output = 0, cached = 0, reported = 0, priced = 0
+    var usd = 0.0
+    var partial = false, hint = false
+
+    mutating func add(_ other: Consumption) {
+        input += other.input
+        output += other.output
+        cached += other.cached
+        reported += other.reported
+        priced += other.priced
+        usd += other.usd
+        partial = partial || other.partial
+        hint = hint || other.hint
+    }
+    var summary: String {
+        guard reported > 0 else { return "Consumi non comunicati" }
+        var result = (input + output).formatted() + " token" + (partial ? " rilevati · dati parziali" : "")
+        if priced == 0 { return result + " · costo non disponibile" }
+        let amount = usd > 0 && usd < 0.0001 ? "< 0,0001" : usd.formatted(.number.precision(.fractionLength(2...4)))
+        result += " · " + (priced < reported || partial ? "stima parziale" : "stima API") + " ≈ " + amount + " USD"
+        return result + (hint ? " (modello da configurazione)" : "")
+    }
+}
 struct Event: Decodable {
+    var usage: Consumption?
     var state: String
     var retryable: Bool?
     var index: Int?
@@ -140,7 +165,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
             try proc.run()
             let data = output.fileHandleForReading.readDataToEndOfFile()
             return String(data:data,encoding:.utf8)?.trim ?? "Profilo non disponibile"
-        } catch { return "Impossibile aprire il Portachiavi" }
+        } catch { return "Profilo API non disponibile" }
     }
     func configure(_ engine:Engine) {
         guard !busy && !configuring else { return }
@@ -165,6 +190,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
         let path = Bundle.main.executableURL!.path
         return "'" + path.replacingOccurrences(of:"'",with:"'\\''") + "' \"$PWD\""
     }
+    @Published var consumption: [Int:Consumption] = [:]
     @Published var phase = ""
     @Published var rows: [Event] = []
     @Published var log: [String] = []
@@ -213,6 +239,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
         config.summary = summary.enabled ? summary : nil
         config.executor = executor.enabled ? executor : nil
         config.verifier = verifier.enabled ? verifier : nil
+        consumption = [:]
         rows = plan.map { _ in Event(state:"waiting") }
         error = ""; log = []; directory = ""; worktree = ""
         phase = "running"
@@ -232,6 +259,10 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
                     for try await line in out.fileHandleForReading.bytes.lines {
                         let event = try JSONDecoder().decode(Event.self, from:Data(line.utf8))
                         if let i = event.index, rows.indices.contains(i) {
+                            if let usage = event.usage {
+                                consumption[i] = usage
+                                continue
+                            }
                             rows[i] = event
                             if config.report { log.append(Date().formatted(date:.omitted,time:.standard) + "   " + plan[i].label + " · " + (titles[event.state] ?? event.state)) }
                         } else {
@@ -244,6 +275,9 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
                             }
                             if event.state != "running" {
                                 error = event.text ?? ""
+                                if ["completed","failed","stopped"].contains(event.state), !directory.isEmpty {
+                                    updateReview(Project.Review(date:Date(),state:event.state),for:project.path)
+                                }
                                 phase = event.state
                                 retryable = event.retryable == true
                                 if retryable { continue }
@@ -354,6 +388,17 @@ struct Panel: View {
             Text(s.form.goal).foregroundStyle(.secondary).textSelection(.enabled)
             HStack { Text(titles[s.phase] ?? s.phase).font(.headline); Spacer(); Text("\(count) di \(s.rows.count) conclusi").monospacedDigit() }
             ProgressView(value:Double(count),total:Double(s.rows.count))
+            if !s.consumption.isEmpty && (!s.busy || s.form.report || s.phase == "approval") {
+                let total = s.consumption.values.reduce(into: Consumption()) { $0.add($1) }
+                VStack(alignment:.leading, spacing:5) {
+                    Label(total.summary, systemImage:"chart.bar").font(.headline)
+                    if total.reported > 0 {
+                        Text("Ingresso " + total.input.formatted() + " · di cui da cache " + total.cached.formatted() + " · Uscita " + total.output.formatted())
+                        Text("Valore indicativo a tariffe API. Gli abbonamenti possono coprire i consumi CLI.")
+                            .foregroundStyle(.secondary)
+                    }
+                }.monospacedDigit().font(.callout).textSelection(.enabled)
+            }
             ForEach(s.rows.indices,id:\.self) { i in
                 let event = s.rows[i]
                 let agent = s.plan[i]
@@ -365,6 +410,9 @@ struct Panel: View {
                         Text(agent.engine.title + (agent.model.isEmpty ? "" : " · " + agent.model)).foregroundStyle(.secondary)
                         Spacer()
                         Text(event.state == "waiting" && !s.busy ? "Non avviato" : titles[event.state] ?? event.state)
+                    }
+                    if let usage = s.consumption[i], !s.busy || s.form.report || s.phase == "approval" {
+                        Text(usage.summary).font(.callout).monospacedDigit().foregroundStyle(.secondary)
                     }
                     if let text = event.text, !s.busy || s.phase == "approval" || s.form.report {
                         Text(text).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)

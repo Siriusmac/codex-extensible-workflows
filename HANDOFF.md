@@ -1,40 +1,52 @@
 # Extensible Workflows handoff
 
-## 0.9.1 macOS release · 2026-12-26
+## Current checkpoint · 2026-12-26
 
-Publish build 12 as immutable v0.9.1 with `Extensible-Workflows-0.9.1-arm64.zip`.
-Start the installed 0.9.0 with both startup options enabled. Follow the
-README upgrade test and confirm that the previous app remains in a backup
-under ~/Applications. The new status **App aggiornata · 0.9.1** requires
-a successful GitHub check against the matching stable release.
+The source tree targets **0.9.3** (build 14, macOS 15+, Apple silicon).
+The most recent published build is [v0.9.1](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.1).
+It successfully upgraded an installed 0.9.0, preserved a backup, restarted
+and synchronized the active Codex plugin. The intermediate 0.9.2 build
+introduced metering and Claude Code diagnostics. Neither local build has
+a public release. The app is ad-hoc signed and has no Apple notarization.
 
-## 0.9.0 macOS release · 2026-12-26
+### Changes and validation
 
-Release tag [v0.9.0](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.0)
-targets main. Attach `Extensible-Workflows-0.9.0-arm64.zip` as a release asset
-only. Keep generated binaries and archives out of Git. The app is ad-hoc
-signed for Apple silicon, macOS 15+. It is not notarized.
+- The desktop bridge accumulates usage within a review, including retries.
+  Cached results do not increment the counters. Preserve operation keys and
+  keep progress reporting opt-in. Update the rates and date in `usage.mjs`
+  and README together. CLI estimates may differ from actual charges.
+- API mode skips background Claude CLI checks. Keychain remains the default.
+  Each provider can use a separate plaintext file per profile. No automatic
+  credential migration or fallback occurs. Test switching and deletion with
+  disposable profiles only.
+- Two API reviews returned an empty `end_turn` after twelve tool rounds.
+  Simulated responses verified a single additional metered summary request
+  and a clear failure if that also returns no text. A live recovery test
+  remains pending. Claude Code uses a separate login.
+- The sidebar reads existing guided run headers and preserves the latest
+  successful review. When none succeeded, it marks the latest failed or
+  stopped attempt. This fallback was verified in the native window.
+- The local package passed isolated installation, signature and architecture
+  checks. Both embedded MCP servers advertised eight tools at 0.9.3.
 
-### Release verification and next test
+### Next checks
 
-- Check that the public latest release is stable, has the expected tag, reports
-  immutable assets and exposes the ZIP with a matching size and SHA-256 digest.
-- Start 0.9.0 and run **Verifica aggiornamenti…**. The same version must not
-  trigger a reinstall. Earlier desktop versions require a manual upgrade.
-- Use an older active bundled plugin to test startup synchronization. Confirm
-  the new version from a fresh client session. Keep third-party copies intact.
-- Test the full app replacement from 0.9.0 when the next higher stable version
-  ships. Verify confirmation, restart, backup and plugin synchronization.
-- If a published asset needs a correction, increment all version fields,
-  rebuild and publish under a new tag. Never move a published tag.
+1. Verify the selected API profile using **Verifica API**. This checks model
+   access only. Use a small authorized review to validate actual output,
+   metering and the absence of Keychain prompts in local file mode.
+2. Test Claude Code separately with a signed-in CLI supporting `--restricted`.
+3. If publication is requested, rebuild the ZIP from the final source,
+   verify its SHA-256 and attach it before publishing an immutable release.
+   Keep generated packages out of Git. Follow the README upgrade procedure
+   from the previous installed version.
+
+## Architecture and compatibility
 
 The 0.9.0 release adds Updates.swift for immutable public GitHub releases,
 Diagnostics.swift for settings and checks, and plugin-manager.mjs for inventory,
 backup and recovery. The supplied Workflow.svg is the source for Workflow.png.
 The Codex 0.6.2 → 0.9.0 upgrade and forced rollback were verified in isolated
-homes. Claude Code tests use a mock CLI. No live API probe or end-to-end app
-replacement from a published release has been verified. See README for the
-release contract. Keep both startup network checks and automatic upgrades opt-in.
+homes. Claude Code tests use a mock CLI. See README for the release contract. Keep both startup network checks and automatic upgrades opt-in.
 
 The app is now Extensible Workflows. Build arm64 only. SwiftUI uses the native
 split view, Settings scene and Liquid Glass on macOS 26+ with older material
@@ -57,7 +69,9 @@ license is MIT. Keep the desktop and plugin paths working independently.
 | `desktop/bridge.mjs` | One private pipe per window, guided runs and cancellation |
 | `server.mjs` | Shared engine, MCP tools, durable state and Codex execution |
 | `anthropic-models.json`, `anthropic-review.mjs` | Shared Claude catalog and read-only review tools |
-| `desktop/AnthropicKeychain.swift` | Per-provider Keychain profiles and authenticated requests |
+| `desktop/AnthropicKeychain.swift` | Credential selection and authenticated API requests |
+| `desktop/LocalKey.swift` | Private file access, replacement and deletion |
+| `usage.mjs` | Provider token normalization and USD estimates |
 | `scripts/build-mac.sh`, `scripts/package-mac.sh` | Apple silicon app, icon, embedded marketplace and installer archive |
 | `desktop/Installa.command` | Current-user installation of the app, with plugin installation in Settings |
 
@@ -69,8 +83,11 @@ The status bar counts settled tasks. Detailed reports are opt-in. The
 
 ## Validation checkpoint
 
-- 29 Node tests passed, including mocked Claude Code and Responses API coverage. The desktop bridge tests cover queue order, model
-  selection, write scope, synthesis and cancellation.
+- All 34 tests passed on macOS with Node.js 26.15.1. Coverage includes
+  local key file permissions and isolation, review history, metering,
+  retry accounting, empty Anthropic turns and mocked CLI and API responses.
+  The desktop bridge tests cover queue order, model selection, write scope,
+  synthesis and cancellation.
 - In 0.6.2 a read-only run on an isolated project snapshot completed through both
   MCP and the native UI. The UI showed two concurrent Codex agents and one
   final synthesis. All seven targeted project tests passed. Remote storage
@@ -80,8 +97,8 @@ The status bar counts settled tasks. Detailed reports are opt-in. The
 - Use an isolated HOME and CODEX_HOME for installer and reinstall checks.
   Verify the installed MCP version and all eight tool names. Validate both
   skill manifests, the plugin manifest, the ZIP and the app signature.
-- Local builds are ad-hoc signed. Public distribution still needs Developer ID
-  signing and Apple notarization. A Mac App Store variant would require
+- Local builds are ad-hoc signed. Developer ID signing and notarization
+  remain pending for broader distribution. A Mac App Store variant would require
   separate sandbox and installation design.
 
 ## Upstream dependency and attribution
@@ -115,7 +132,7 @@ license type and includes explicit attribution in `README.md` and `NOTICE.md`.
 - Scripted `reviewLoop` with structured reviewer results and optional reviewer
   transcript reuse.
 - Optional Claude reviewers through Anthropic's Messages API for
-  scripted and guided workflows. The packaged helper reads the active Keychain profile. An explicit `ANTHROPIC_API_KEY` takes precedence.
+  scripted and guided workflows. The packaged helper reads the active credential profile. An explicit `ANTHROPIC_API_KEY` takes precedence.
 - Opt-in workflow-wide Git worktrees for both launch tools and sandboxed
   first-use setup.
 - Bounded concurrency and deterministic persisted operation keys.
@@ -204,7 +221,7 @@ Anthropic key.
 ## Installation and pickup
 
 Use Node.js 22.19+, Git and Xcode on macOS. Both CLIs are optional.
-Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.1-arm64.zip`
+Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.3-arm64.zip`
 and run `Installa.command`. The app lives in `~/Applications/Extensible Workflows.app`.
 Its embedded marketplace is `workflow-desktop`. Disable any duplicate
 development installation and start a fresh task. Configure the toolbar

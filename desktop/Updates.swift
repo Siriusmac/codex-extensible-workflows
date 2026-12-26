@@ -82,6 +82,7 @@ struct Release: Decodable, Sendable {
 }
 
 struct PluginStatus: Decodable {
+    let loggedIn:Bool?
     let cli:String
     let available:String
     let installed:String?

@@ -15,6 +15,7 @@ async function simulate(t, stop) {
 import { writeFile } from "node:fs/promises";
 const args = process.argv.slice(2);
 await new Promise(r=>setTimeout(r,${stop ? 5000 : 30}));
+console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:123,cached_input_tokens:55,output_tokens:7}}));
 await writeFile(args[args.indexOf("-o")+1],args[args.indexOf("-s")+1]+":"+args[args.indexOf("-m")+1]);
 `, {mode:0o755});
   const child = spawn(process.execPath,[fileURLToPath(new URL("../desktop/bridge.mjs",import.meta.url))], {
@@ -41,7 +42,9 @@ await writeFile(args[args.indexOf("-o")+1],args[args.indexOf("-s")+1]+":"+args[a
 test("desktop tracks actual execution, FIFO, role-specific models and read-only synthesis", {timeout:10000}, async t=>{
   const events = await simulate(t,false);
   assert.equal(events.at(-1).state,"completed");
-  assert.deepEqual(events.slice(1,-1).map(e=>[e.index,e.state,e.text]),[
+  assert.deepEqual(events.filter(e=>e.usage).map(e=>[e.index,e.usage.input,e.usage.output,e.usage.cached,e.usage.priced]),
+    [[0,123,7,55,0],[1,123,7,55,0],[2,123,7,55,0]]);
+  assert.deepEqual(events.slice(1,-1).filter(e=>e.state!=="usage").map(e=>[e.index,e.state,e.text]),[
     [0,"running",undefined],[0,"completed","read-only:model-a"],
     [1,"running",undefined],[1,"completed","read-only:model-b"],
     [2,"running",undefined],[2,"completed","read-only:model-a"],

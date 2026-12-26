@@ -119,3 +119,33 @@ test("every advertised Claude model reaches Anthropic and rejects write access",
   }
   assert.deepEqual(seen,models.map(m=>m.id));
 });
+
+test("empty Claude end_turn after 12 tools gets one metered text-only recovery",async t=>{
+  const cwd = await mkdtemp(join(tmpdir(),"empty-review-"));
+  const old = process.env.ANTHROPIC_API_KEY;
+  t.after(async()=>{
+    if(old===undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY=old;
+    await rm(cwd,{recursive:true,force:true});
+  });
+  execFileSync("git",["init","-q"],{cwd});
+  process.env.ANTHROPIC_API_KEY="fixture";
+  let calls=0, measured=0, recover=true;
+  const usage={input_tokens:10,output_tokens:2};
+  t.mock.method(globalThis,"fetch",async (_,request)=>{
+    const body=JSON.parse(request.body);
+    if(++calls<=12) return Response.json({usage,stop_reason:"tool_use",content:[{type:"tool_use",name:"list_files",id:"tool-"+calls,input:{}}]});
+    assert.equal(body.tool_choice.type,"none");
+    if(calls===14 && recover){
+      assert.match(body.messages.at(-1).content,/final review/);
+      return Response.json({usage,stop_reason:"end_turn",content:[{type:"text",text:"Summary"}]});
+    }
+    return Response.json({usage,stop_reason:"end_turn",content:[]});
+  });
+  const run=()=>runGuidedWorkflow({cwd,name:"empty",goal:"Test",synthesis:false,
+    tasks:[{id:"check",model:"claude-opus-5-5",prompt:"check"}]},false,{onUsage:(_,delta)=>measured+=delta.input});
+  assert.equal((await run()).result.check,"Summary");
+  assert.equal(measured,140);
+  calls=0; recover=false;
+  await assert.rejects(run(),/senza testo/);
+  assert.equal(calls,14);
+});

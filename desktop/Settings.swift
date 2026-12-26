@@ -27,6 +27,11 @@ extension Session {
         guard phase.isEmpty else { return }
         UserDefaults.standard.set(api,forKey:provider.key)
         applyAccess(provider)
+        if provider.cli == .claude {
+            checks[provider.id] = nil
+            installStatus[provider.id] = nil
+            if !api { Task { await inspect(provider) } }
+        }
     }
     func applyAccess(_ provider:Provider) {
         func update(_ agent:inout Agent) {
@@ -61,7 +66,7 @@ struct ProviderSettings: View {
             }.pickerStyle(.segmented)
             if api {
                 HStack {
-                    Text("Portachiavi")
+                    Text("Chiave API")
                     Spacer()
                     Text(s.profiles[provider.api] ?? "").foregroundStyle(.secondary)
                     Button("Configura…") { s.configure(provider.api) }

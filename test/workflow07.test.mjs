@@ -28,17 +28,19 @@ test("OpenAI API uses Responses, with read-only tools and no provider fallback",
     const body = JSON.parse(r.body);
     assert.equal(body.store,false);
     assert.equal(body.model,"gpt-test");
-    if (body.input.length === 1) return Response.json({status:"completed",output:[
+    if (body.input.length === 1) return Response.json({status:"completed",usage:{input_tokens:10,output_tokens:1},output:[
       {type:"function_call",name:"read_file",call_id:"a",arguments:'{"path":"example.txt"}'},
       {type:"function_call",name:"read_file",call_id:"b",arguments:'{"path":"../outside"}'},
     ]});
     assert.equal(body.input.at(-2).output,"abc");
     assert.match(body.input.at(-1).output,/Cannot read/);
-    return Response.json({status:"completed",output:[{type:"message",content:[{type:"output_text",text:"Done"}]}]});
+    return Response.json({status:"completed",usage:{input_tokens:15,output_tokens:2},output:[{type:"message",content:[{type:"output_text",text:"Done"}]}]});
   });
   const task = {id:"open",prompt:"check",engine:"openai",model:"gpt-test"};
   const cfg = {name:"Check",cwd,goal:"test",tasks:[task],synthesis:false};
-  const run = await runGuidedWorkflow(cfg,false);
+  const counts=[];
+  const run = await runGuidedWorkflow(cfg,false,{onUsage:(key,u)=>counts.push(u.input+u.output)});
+  assert.deepEqual(counts,[11,17]);
   assert.deepEqual(run.result,{open:"Done"});
   await assert.rejects(runGuidedWorkflow({...cfg,executor:task},false),/Only CLI/);
   await assert.rejects(runGuidedWorkflow({...cfg,tasks:[{...task,engine:"bad"}]},false),/Unknown engine/);
@@ -59,11 +61,12 @@ if (args.includes("-p")) {
   const writer=args.includes("Read,Glob,Grep,Edit,Write");
   if (writer && !text.includes("SUMMARY")) process.exit(5);
   appendFileSync("calls",writer?"W":"R");
-  console.log(JSON.stringify({subtype:"success",result:writer?"CHANGES":"REVIEW"}));
+  console.log(JSON.stringify({subtype:"success",usage:{input_tokens:20,output_tokens:2},total_cost_usd:0.01,result:writer?"CHANGES":"REVIEW"}));
 } else {
   const model=args[args.indexOf("-m")+1];
   if (!args.includes("read-only")) process.exit(6);
   appendFileSync("calls",model[0]);
+  console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:5,output_tokens:1}}));
   if(model==="broken" && !existsSync("once")) {writeFileSync("once","1");process.exit(1);}
   if(model==="verify" && !args.at(-1).includes("CHANGES")) process.exit(7);
   writeFileSync(args[args.indexOf("-o")+1],model==="summary"?"SUMMARY":"OK");
@@ -78,8 +81,10 @@ if (args.includes("-p")) {
   child.stdin.write(JSON.stringify({name:"Test",goal:"Test",tasks:[a,codex("broken")],summary:codex("summary"),
     executor:a,verifier:codex("verify"),concurrency:1})+"\n");
   let terminal, retried=false;
+  const meters = new Map();
   for await (const line of createInterface({input:child.stdout})) {
     const e=JSON.parse(line);
+    if(e.usage) meters.set(e.index,e.usage);
     if(e.index!=null) continue;
     if(e.state==="failed") {
       assert.equal(retried,false,e.text);
@@ -94,6 +99,9 @@ if (args.includes("-p")) {
     }
     terminal=e;
   }
+  assert.equal(meters.get(0).reported,1);
+  assert.equal(meters.get(0).usd,0.01);
+  assert.equal(meters.get(1).input,10);
   assert.equal(terminal.state,approve?"completed":"stopped");
   assert.equal(await readFile(join(cwd,"calls"),"utf8"),approve?"RbbsWv":"Rbbs");
 });

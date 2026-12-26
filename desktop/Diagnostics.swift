@@ -64,6 +64,8 @@ extension Session {
         if automatic { configuring = true }
         Task {
             for p in Provider.all {
+                // Claude CLI commands can prompt for their own login keychain.
+                if p.cli == .claude && p.preferred.api { continue }
                 let update = atLaunch && automatic && !p.preferred.api
                 await inspect(p,action:update ? "auto" : "scan")
             }
@@ -158,6 +160,13 @@ struct Diagnostics: View {
                     let state = s.checks[provider.id]
                     LabeledContent(provider.cli.title, value:state.map{"CLI "+$0.cli} ?? (provider.cli.installed ? "CLI rilevata" : "CLI non trovata"))
                     if let state {
+                        if let loggedIn = state.loggedIn {
+                            LabeledContent("Accesso Claude Code", value: loggedIn ? "Connesso" : "Da effettuare")
+                            if !loggedIn {
+                                Text("In Terminale esegui " + (provider.cli.executable == home.path + "/.local/bin/claude" ? "~/.local/bin/claude" : "claude") + " auth login, poi scegli Verifica ora. La chiave API è separata.")
+                                    .textSelection(.enabled).foregroundStyle(.secondary)
+                            }
+                        }
                         LabeledContent("Plugin · " + state.summary,value:(state.installed ?? "—")+"  /  inclusa "+state.available)
                         ForEach(state.duplicates,id:\.self) { item in
                             Label("Altra copia · " + item,systemImage:"exclamationmark.triangle").foregroundStyle(.orange)

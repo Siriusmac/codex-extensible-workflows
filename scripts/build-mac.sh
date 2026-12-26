@@ -10,7 +10,7 @@ cp desktop/plugin-manager.mjs "$root/Resources/"
 cp desktop/Info.plist "$root/"
 cp desktop/marketplace.json "$market/.agents/plugins/"
 cp -R .codex-plugin skills "$plugin/"
-cp .mcp.json package.json server.mjs claude-code.mjs anthropic-review.mjs anthropic-models.json LICENSE NOTICE.md README.md "$plugin/"
+cp .mcp.json package.json server.mjs usage.mjs claude-code.mjs anthropic-review.mjs anthropic-models.json LICENSE NOTICE.md README.md "$plugin/"
 cp bin/codex-workflows-mcp "$plugin/bin/"
 cp desktop/bridge.mjs "$plugin/desktop/"
 tmp=$(mktemp -d)
@@ -26,7 +26,8 @@ for n in 16 32 128 256 512; do
   done
 done
 node scripts/icon.mjs "$icons" "$root/Resources/Workflow.icns"
-swiftc -target arm64-apple-macosx15.0 desktop/AnthropicKeychain.swift -o "$tmp/helper"
+cp desktop/AnthropicKeychain.swift "$tmp/main.swift"
+swiftc -target arm64-apple-macosx15.0 "$tmp/main.swift" desktop/LocalKey.swift -o "$tmp/helper"
 swiftc -target arm64-apple-macosx15.0 -parse-as-library desktop/{Workflow,Projects,Sidebar,Settings,Diagnostics,Updates}.swift -o "$tmp/window"
 cp "$tmp/helper" "$plugin/bin/AnthropicKeychain"
 cp "$tmp/window" "$root/MacOS/Workflow"

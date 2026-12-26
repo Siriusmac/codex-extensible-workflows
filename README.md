@@ -15,6 +15,10 @@ describe which concepts came from Pi and how the Codex runtime differs.
 
 ## Download 0.9.1
 
+The published installer is **0.9.1**. The [0.9.3 source build](#local-build-093)
+includes review dates, optional local credentials and usage estimates.
+[Build it locally](#development-and-validation) to try these features.
+
 [Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.1/Extensible-Workflows-0.9.1-arm64.zip)
 or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.1).
 Choose the installer ZIP in **Assets**. GitHub’s source archives contain the code
@@ -90,6 +94,51 @@ for each active plugin from the bundled marketplace. Start a fresh client
 session to load the updated plugin. Versions before 0.9.0 require manual
 installation.
 
+## Local build 0.9.3
+
+The sidebar shows the last completed guided review for each project. When
+there is no completed review, an icon marks the latest failed or interrupted
+attempt. Hover over the date to see its meaning and time.
+
+In **Impostazioni → Fornitori → API → Configura…**, choose Keychain (default)
+or **File locale** for each provider. Enter the key once in the new store.
+An empty field selects an existing key in that store only. Switching does
+not copy or delete existing credentials. Use the delete option to remove
+a local file. If the selected file is missing, the helper will not fall
+back to Keychain. Environment variables still take precedence.
+
+Local files are **plaintext** under
+`~/Library/Application Support/Extensible Workflows/Private` (directory
+0700, files 0600). Processes running as your user and backups can access
+them. Avoid this option on shared accounts. API mode skips background
+Claude CLI checks. Claude Code uses its own login in plugin mode.
+
+**Verifica API** checks access to the model list. A successful check does
+not guarantee a completed review. If Anthropic ends a turn without text,
+the app requests a final written review once more with tools disabled.
+This additional request can incur charges and counts toward session usage.
+If it also returns no text, narrow the review goal before retrying.
+
+### Review usage
+
+The review window totals reported input, output and estimated USD per agent
+and across the current session. Cache hits are included in input. The meter
+includes tool rounds and new attempts, never replayed results. It appears at
+approval or completion, or during execution with progress reporting enabled.
+A new review resets the meter. Missing usage or rates yield partial totals.
+
+Claude Code uses its reported USD estimate when available. Other estimates
+use standard text token rates from [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing)
+and [OpenAI](https://developers.openai.com/api/docs/pricing/) dated 2026-12-26.
+For default Codex, the top-level model in the local config is only a hint.
+Long contexts are priced per response where supported. Aggregated CLI turns,
+cache writes, custom tiers, plan allowances, tools and taxes may differ from
+actual billing. A subscription may cover CLI use.
+
+If Claude Code reports a missing login, run `claude auth login` in Terminal
+(use `~/.local/bin/claude auth login` for the native installer if needed).
+Check **Aggiornamenti e diagnostica** and retry. A saved API key is separate.
+
 ## Engines and access
 
 | Engine | Access | Roles |
@@ -101,7 +150,7 @@ installation.
 
 Select an engine per task, synthesis or verification. CLI authentication
 and usage limits belong to the respective client. Workflow does not extract
-session credentials or switch to a paid API if a CLI fails. Under **Impostazioni → API**, configure separate global Keychain profiles. OPENAI_API_KEY
+session credentials or switch to a paid API if a CLI fails. Under **Impostazioni → Fornitori → API**, configure separate global credential profiles. OPENAI_API_KEY
 and ANTHROPIC_API_KEY override the respective profiles for API requests.
 Direct API calls can incur charges. Code, assignments and earlier reports
 may cross provider boundaries. Review the selected project before starting.
@@ -244,10 +293,10 @@ when the review passes or the iteration limit is reached (five by default).
 #### Claude reviewers
 
 Available API IDs: `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2`, `claude-opus-5-5`. Availability and billing depend on the account.
-Open **Impostazioni → Anthropic → API** in Extensible Workflows to save or switch the global
-Keychain profile. An empty field activates an existing profile. The default
+Open **Impostazioni → Fornitori → Anthropic → API** in Extensible Workflows to save or switch the global
+credential profile. An empty field activates an existing profile. The default
 uses the legacy account for Opus 5.5. macOS may request Keychain access
-when the helper changes. An explicit `ANTHROPIC_API_KEY` overrides Keychain
+when the helper changes. An explicit `ANTHROPIC_API_KEY` overrides either store
 for that process. Use this environment variable for non-macOS hosts.
 Keys never belong in the repository or workflow inputs.
 
@@ -401,7 +450,7 @@ npm test
 ```
 
 The build produces `desktop/Extensible Workflows.app`. Packaging writes
-`dist/Extensible-Workflows-0.9.1-arm64.zip`. Rebuild after changing embedded engine files.
+`dist/Extensible-Workflows-0.9.3-arm64.zip`. Rebuild after changing embedded engine files.
 The npm package is private to prevent accidental npm publication.
 
 See [HANDOFF.md](HANDOFF.md) for the current checkpoint, validation and

@@ -13,3 +13,11 @@ test("macOS projects validate GitHub links, read origin and restore the sidebar"
   execFileSync("swiftc",["-parse-as-library","desktop/Projects.swift","test/ProjectTests.swift","-o",binary]);
   execFileSync(binary,[cwd]);
 });
+
+test("local key files are private, isolated and never follow a key symlink", {skip:process.platform !== "darwin"}, async t => {
+  const cwd = await mkdtemp(join(tmpdir(),"workflow-key-"));
+  t.after(() => rm(cwd,{force:true,recursive:true}));
+  const binary = join(cwd,"test-local-key");
+  execFileSync("swiftc",["-parse-as-library","desktop/LocalKey.swift","test/LocalKeyTests.swift","-o",binary]);
+  execFileSync(binary,[cwd]);
+});

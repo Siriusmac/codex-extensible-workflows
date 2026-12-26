@@ -69,7 +69,7 @@ read-only reviewer should also keep its transcript.
 
 For Anthropic reviews, set `reviewerModel` in `reviewLoop` or `model`
 on a standalone read-only agent. Supported IDs: `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2`, `claude-opus-5-5`.
-The desktop package uses the active macOS Keychain profile unless
+The desktop package uses the active macOS credential profile (Keychain or local file) unless
 `ANTHROPIC_API_KEY` is set. Review context is sent to Anthropic.
 Shared Claude reviewers receive prior findings. Never include a key in inputs.
 
