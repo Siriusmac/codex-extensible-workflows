@@ -28,3 +28,7 @@ mapping, and bundled Node runtime propagation.
 This project is not an official release of pi-extensible-workflows, Pi, Andrea
 Baccega, or OpenAI. See the upstream repository for the original project:
 https://github.com/vekexasia/pi-extensible-workflows
+
+Workflow 0.7 also includes independent Claude Code CLI and OpenAI Responses
+adapters and plugin packaging for both hosts. The package does not redistribute
+either vendor's CLI.

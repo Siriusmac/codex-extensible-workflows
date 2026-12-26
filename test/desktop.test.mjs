@@ -42,7 +42,7 @@ test("desktop tracks actual execution, FIFO, role-specific models and read-only 
   const events = await simulate(t,false);
   assert.equal(events.at(-1).state,"completed");
   assert.deepEqual(events.slice(1,-1).map(e=>[e.index,e.state,e.text]),[
-    [0,"running",undefined],[0,"completed","workspace-write:model-a"],
+    [0,"running",undefined],[0,"completed","read-only:model-a"],
     [1,"running",undefined],[1,"completed","read-only:model-b"],
     [2,"running",undefined],[2,"completed","read-only:model-a"],
   ]);

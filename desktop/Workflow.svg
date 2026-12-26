@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" data-vc-generated-classes="cls:8" viewBox="0 0 2048 2048">
+  <defs>
+    <style>
+      .cls-1{fill:url(#linear-gradient-1)}
+      .cls-2{fill:none;stroke:#ec793c;stroke-width:16;stroke-miterlimit:10}
+      .cls-3{fill:#ec793c}
+      .cls-4{fill:#ffe942}
+      .cls-5{fill:#288c6a}
+      .cls-6{fill:none;stroke:#ffe942;stroke-width:16;stroke-miterlimit:10}
+      .cls-7{fill:none;stroke:#288c6a;stroke-width:16;stroke-miterlimit:10}
+      .cls-8{fill:#ffffff}
+    </style>
+    <linearGradient id="linear-gradient-1" x1="0" y1="1024" x2="2048" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#003473"/>
+      <stop offset="1" stop-color="#62004c"/>
+    </linearGradient>
+  </defs>
+  <title>icona workflow</title>
+  <g id="Layer_1" data-name="Layer 1">
+    <rect x="0" y="0" width="2048" height="2048" class="cls-1"/>
+    <g>
+      <line x1="294.726" y1="1024" x2="1781.967" y2="1024" class="cls-2"/>
+      <circle cx="1056.298" cy="1024" r="41.464" class="cls-3"/>
+      <circle cx="1056.298" cy="731.062" r="41.464" class="cls-4"/>
+      <circle cx="1056.298" cy="444.126" r="41.464" class="cls-5"/>
+      <path d="M275.918 1024 C509.543 837.765 757.544 727.758 1056.298 731.062 C1345.212 734.256 1542.132 843.898 1768.063 1024" class="cls-6"/>
+      <path d="M293.521 1010.134 C382.814 673.121 689.731 439.913 1038.346 444.184 C1385.347 448.435 1685.508 686.936 1768.063 1024" class="cls-7"/>
+      <g>
+        <circle cx="1056.298" cy="1316.938" r="41.464" class="cls-4"/>
+        <circle cx="1056.298" cy="1603.874" r="41.464" class="cls-5"/>
+        <path d="M275.918 1024 C509.543 1210.235 757.544 1320.242 1056.298 1316.938 C1345.212 1313.744 1542.132 1204.102 1768.063 1024" class="cls-6"/>
+        <path d="M293.521 1037.866 C382.814 1374.879 689.731 1608.087 1038.346 1603.816 C1385.347 1599.565 1685.508 1361.064 1768.063 1024" class="cls-7"/>
+      </g>
+      <circle cx="1832.773" cy="1024" r="79.499" class="cls-8"/>
+      <circle cx="215.227" cy="1024" r="79.499" class="cls-8"/>
+    </g>
+  </g>
+</svg>

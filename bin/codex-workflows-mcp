@@ -21,4 +21,4 @@ if [ -z "${workflow_node}" ]; then
   exit 127
 fi
 
-exec "${workflow_node}" ./server.mjs
+exec "${workflow_node}" "$(dirname "$0")/../server.mjs"

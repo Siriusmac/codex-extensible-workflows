@@ -4,6 +4,30 @@ This changelog covers the independent Codex adaptation. The original project
 has its own release history at
 https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md.
 
+## [0.9.0](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.0) - 2026-12-26
+
+- Added plugin inventory, duplicate warnings, optional startup upgrades and recovery.
+- Added manual API checks and a GitHub release checker with user confirmation before installation.
+- Replaced the app icon with the supplied vector artwork.
+- Bundled the project sidebar, per-provider access settings and staged workflow
+  execution introduced in the 0.7 and 0.8 local previews.
+- Install 0.9.0 manually to start using the updater. This Apple silicon build
+  uses a local signature and requires macOS 15 or later.
+
+## 0.8.0 - 2026-12-26 (local preview)
+
+- Renamed the macOS app to Extensible Workflows and switched to arm64 builds.
+- Added a persistent project sidebar, optional GitHub links and a native toolbar.
+- Added macOS Settings with per-provider access, optional plugin installation,
+  Keychain configuration and desktop download links.
+
+## 0.7.0 - 2026-12-26 (local preview)
+
+- Added Claude Code CLI and OpenAI Responses alongside Codex and Anthropic Messages.
+- Added separate global Keychain profiles, CLI detection and two plugin marketplaces.
+- Moved desktop edits behind explicit approval after analysis and optional synthesis.
+- Added read-only verification and selective retry with cached successful results.
+
 ## 0.6.2 - 2026-12-26 (local preview)
 
 - Documented the native frontend and combined app and plugin installer with setup and progress screenshots.

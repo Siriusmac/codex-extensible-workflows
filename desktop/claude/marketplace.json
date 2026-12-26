@@ -1,0 +1,5 @@
+{
+  "name":"workflow-desktop",
+  "owner":{"name":"Workflow community"},
+  "plugins":[{"name":"workflow","source":"./plugins/workflow","description":"Workflow for Claude Code"}]
+}

@@ -1,31 +1,54 @@
-Workflow 0.6.2 • Anteprima per macOS 15 o successivo, Intel e Apple Silicon
+Extensible Workflows 0.9.0 • Anteprima locale per macOS 15+, solo Apple Silicon
 
-1. Richiede Git, Codex con supporto ai plugin e Node.js 22.19 o successivo.
-   Può utilizzare il runtime Node già presente con ChatGPT.
-2. Estrai l’intera cartella e chiudi eventuali finestre Workflow esistenti.
-   Apri Installa.command. Copia l’app in ~/Applications e registra il plugin
-   nel marketplace locale workflow-desktop. Nessuna password amministratore.
-   La build è firmata localmente, senza Developer ID o notarizzazione.
-   Se macOS blocca il pacchetto, attendi la versione notarizzata per la distribuzione.
-3. Apri Workflow dalla cartella Applicazioni dell’utente. Scegli un progetto Git.
-   In Impostazioni Anthropic scegli Principale, Lavoro o Personale, inserisci
-   la chiave e seleziona Salva e attiva. Per cambiare profilo, lascia vuota la
-   chiave e scegli un profilo già configurato. La selezione vale per tutti i
-   progetti. ANTHROPIC_API_KEY, se impostata, ha la precedenza per quel processo.
-   macOS può chiedere di autorizzare il nuovo eseguibile nel Portachiavi.
-4. Avvia una nuova sessione Codex. Se usavi codex-workflows-local, disattiva
-   la vecchia copia dalle impostazioni dei plugin per evitare doppioni.
-   Usa Azione Codex nell’app per copiare il comando della barra del progetto.
+1. Servono Git e Node.js 22.19 o successivo. È supportato il runtime di ChatGPT.
+   Per usare gli agenti CLI, installa Codex o Claude Code e accedi dal client
+   ufficiale. Claude Desktop da solo può non fornire il comando claude.
+   Claude Code richiede il supporto di --restricted (2.1.248 o successivo).
+   Guida ufficiale https://code.claude.com/docs/en/setup
 
-Claude esegue revisioni in sola lettura tramite API a consumo. L’accesso dipende
-dal profilo Anthropic. Obiettivo, istruzioni, stato Git ed eventuali differenze
-o estratti richiesti sono inviati ad Anthropic. Controlla il progetto prima di avviare.
-I risultati locali si trovano in .codex/workflow-runs/ del progetto.
+2. Estrai la cartella, chiudi Workflow e apri Installa.command. Copia l’app
+   in ~/Applications e conserva la vecchia versione in una cartella di backup.
+   In caso di migrazione crea un collegamento al vecchio percorso per le
+   azioni esistenti. La firma è locale, senza Developer ID o notarizzazione.
 
-Per disinstallare, rimuovi codex-extensible-workflows@workflow-desktop con
-Codex, rimuovi il marketplace workflow-desktop e sposta l’app nel Cestino.
-Le chiavi restano nel Portachiavi con servizio Codex Extensible Workflows – Anthropic.
-Per revocarle usa la console Anthropic.
+3. Apri Extensible Workflows → Impostazioni… (⌘,). Scegli per ogni fornitore
+   Plugin o API. Per il plugin scegli Installa o aggiorna plugin anche se
+   avevi una versione precedente. Apri una nuova sessione in Codex oppure
+   usa /workflow:start in Claude Code. I link per il download sono nella
+   finestra Impostazioni. Passare alle API conserva i plugin installati.
+   Puoi configurare due profili indipendenti. Una chiave salvata nel Portachiavi
+   vale per tutti i progetti. Per attivare un profilo esistente lascia vuoto
+   il campo. OPENAI_API_KEY e ANTHROPIC_API_KEY hanno la precedenza per le
+   relative API. macOS può chiedere di autorizzare il nuovo helper.
+
+4. Aggiungi una cartella locale con + o ⌘O. Puoi confermare o modificare
+   l’indirizzo GitHub senza cambiare il remote Git. Il menu contestuale
+   consente di rimuovere un progetto dall’elenco senza eliminarne i file.
+   L’elenco resta salvato. Le bozze degli incarichi durano fino alla chiusura.
+
+5. Per ciascun agente scegli ambiente e modello. Le CLI usano il proprio
+   accesso. Le API a consumo consentono analisi, sintesi e verifica in lettura.
+   Per OpenAI API indica un ID modello disponibile nel tuo account Responses.
+   Obiettivo, codice ed esiti possono passare tra i fornitori selezionati.
+   Solo l’esecutore CLI può scrivere e l’app chiede conferma prima di avviarlo.
+   Il worktree separato parte da HEAD ed esclude le modifiche locali.
+   Mantieni aperta la finestra. Per ripetere solo i passaggi falliti usa
+   Riprova incarichi falliti. Controlla il diff se un esecutore si è interrotto.
+   I risultati sono in .codex/workflow-runs/ del progetto.
+
+6. In Impostazioni → Aggiornamenti e diagnostica trovi le versioni installate
+   e quelle incluse, le copie aggiuntive e il test API manuale. Il test chiede
+   solo l’elenco dei modelli. Il controllo GitHub e gli aggiornamenti automatici
+   dei plugin all’avvio sono disattivati inizialmente. Dopo un aggiornamento
+   apri una nuova sessione del client. Se il ripristino fallisce usa Mostra backup.
+   Verifica aggiornamenti… controlla anche le release pubbliche su GitHub.
+   L’installazione richiede conferma e una release immutabile con digest valido.
+   Salva le bozze prima di riavviare.
+
+Per disinstallare rimuovi i plugin codex-extensible-workflows@workflow-desktop
+e workflow@workflow-desktop dai rispettivi client, rimuovi i marketplace locali
+e sposta l’app nel Cestino. Le chiavi rimangono nel Portachiavi, nei servizi
+Codex Extensible Workflows – Anthropic e Codex Extensible Workflows – OpenAI.
 
 Adattamento indipendente del progetto di Andrea Baccega (vekexasia).
-Licenza e attribuzioni si trovano nella cartella del plugin inclusa nell’app.
+Licenza e attribuzioni sono incluse nel pacchetto.

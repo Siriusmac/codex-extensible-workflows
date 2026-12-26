@@ -6,8 +6,36 @@ let desktop = plugin.appendingPathComponent("desktop")
 let helper = plugin.appendingPathComponent("bin/AnthropicKeychain")
 struct ClaudeModel: Decodable, Identifiable { let id: String; let name: String }
 let claudeModels = (try? JSONDecoder().decode([ClaudeModel].self, from:Data(contentsOf:plugin.appendingPathComponent("anthropic-models.json")))) ?? []
-func isClaude(_ id:String) -> Bool { claudeModels.contains { $0.id == id } }
+enum Engine: String, Encodable, CaseIterable {
+    case codex, claude, openai, anthropic
+    var title: String {
+        switch self {
+        case .codex: "Codex"
+        case .claude: "Claude Code"
+        case .openai: "OpenAI API"
+        case .anthropic: "Anthropic API"
+        }
+    }
+    var api: Bool { self == .openai || self == .anthropic }
+    var installed: Bool { api || executable != nil }
+    var executable: String? {
+        if api { return nil }
+        let env = ProcessInfo.processInfo.environment
+        let paths = self == .codex
+            ? [env["CODEX_BIN"], "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", "/Applications/ChatGPT.app/Contents/Resources/codex", "/Applications/Codex.app/Contents/Resources/codex"]
+            : [env["CLAUDE_BIN"],home.path + "/.local/bin/claude",home.path + "/.claude/local/claude"]
+        let search = ("/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "")).split(separator:":").map { String($0) + "/" + rawValue }
+        return (paths.compactMap{$0} + search).first { FileManager.default.isExecutableFile(atPath:$0) }
+    }
+}
 let home = FileManager.default.homeDirectoryForCurrentUser
+func nodeCommand() -> (URL,[String]) {
+        let env = ProcessInfo.processInfo.environment
+        let paths = [env["CODEX_WORKFLOWS_NODE"] ?? "", "/opt/homebrew/bin/node", "/usr/local/bin/node",
+                     home.appendingPathComponent(".cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node").path]
+        let node = paths.first { !$0.isEmpty && FileManager.default.isExecutableFile(atPath:$0) }
+        return (URL(fileURLWithPath:node ?? "/usr/bin/env"),node == nil ? ["node"] : [])
+}
 let models: [String] = {
     let dir = ProcessInfo.processInfo.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".codex")
     for name in ["models_cache.codex_work_desktop.json", "models_cache.json"] {
@@ -23,9 +51,15 @@ struct Agent: Identifiable, Encodable {
     var id = UUID()
     var label: String
     var prompt: String
+    var engine = Provider.all[0].preferred
+    mutating func select(_ value:Engine) {
+        guard value != engine else { return }
+        engine = value
+        model = value == .anthropic ? (claudeModels.first?.id ?? "") : ""
+    }
     var model = ""
     var enabled = true
-    var valid: Bool { !label.trim.isEmpty && !prompt.trim.isEmpty }
+    var valid: Bool { !label.trim.isEmpty && !prompt.trim.isEmpty && (!engine.api || !model.trim.isEmpty) && engine.installed }
 }
 extension String { var trim: String { trimmingCharacters(in: .whitespacesAndNewlines) } }
 struct FormData: Encodable {
@@ -38,52 +72,92 @@ struct FormData: Encodable {
     var summary: Agent?
     var report = false
     var concurrency = 2
-    var write = false
+    var executor: Agent?
+    var verifier: Agent?
     var worktree = false
 }
 struct Event: Decodable {
     var state: String
+    var retryable: Bool?
     var index: Int?
     var text: String?
     var directory: String?
     var worktree: String?
 }
-let titles = ["running":"In corso", "failed":"Errore", "completed":"Completato", "stopped":"Interrotto", "waiting":"In attesa", "stopping":"Arresto in corso"]
+let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":"Errore", "completed":"Completato", "stopped":"Interrotto", "waiting":"In attesa", "stopping":"Arresto in corso"]
 @MainActor final class Session: ObservableObject {
-    @Published var project = CommandLine.arguments.dropFirst().first(where: { $0.hasPrefix("/") }).map { URL(fileURLWithPath:$0) } ?? home
+    @Published var project = home
+    @Published var projects = Project.load() {
+        didSet { if let data = try? JSONEncoder().encode(projects) { UserDefaults.standard.set(data,forKey:"projects") } }
+    }
+    @Published var edit: Project?
+    @Published var installStatus: [String:String] = [:]
+    var drafts: [String:(FormData,Agent,Agent,Agent)] = [:]
+    init() {
+        if let path = CommandLine.arguments.dropFirst().first(where:{ $0.hasPrefix("/") }) {
+            let folder = URL(fileURLWithPath:path).resolvingSymlinksInPath()
+            if folder.path != home.path {
+                saveProject(projects.first(where:{$0.path == folder.path}) ?? Project(path:folder.path,github:Project.origin(folder)))
+            }
+        } else {
+            let last = UserDefaults.standard.string(forKey:"selectedProject")
+            openProject(projects.first(where:{$0.path == last})?.path ?? projects.first?.path)
+        }
+    }
     @Published var form = FormData()
-    @Published var summary = Agent(label:"Sintesi finale", prompt:"Riassumi i risultati in italiano, indicando priorità e prossimi passi.")
-    @Published var profile = "Profilo Anthropic"
+    @Published var summary = Session.newSummary()
+    static func newSummary() -> Agent { Agent(label:"Sintesi finale", prompt:"Riassumi i risultati in italiano, indicando priorità e prossimi passi.") }
+    @Published var executor = Session.newExecutor()
+    static func newExecutor() -> Agent { Agent(label:"Esecutore", prompt:"Applica le correzioni motivate dalle analisi, limitandoti all’obiettivo. Descrivi i file modificati.", enabled:false) }
+    @Published var verifier = Session.newVerifier()
+    static func newVerifier() -> Agent { Agent(label:"Collaudatore", prompt:"Controlla il diff e le regressioni. Distingui i controlli effettuati dai test ancora necessari.", enabled:false) }
+    @Published var retryable = false
+    @Published var target = ""
+    @Published var profiles: [Engine:String] = [:]
     @Published var configuring = false
+    @Published var checks: [String:PluginStatus] = [:]
+    @Published var apiStatus: [String:String] = [:]
+    @Published var settingsTab = 0
+    @Published var startupNotice: String?
+    @Published var scanning = false
+    @Published var checkingGitHub = false
+    @Published var releaseStatus: String?
+    @Published var release: Release?
+    @Published var approveUpgrade = false
+    var started = false
     func refreshProfile() {
-        if let key = ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"], !key.trim.isEmpty {
-            profile = "Anthropic · Chiave da ambiente (prioritaria)"
-            return
+        for engine in [Engine.anthropic,.openai] { profiles[engine] = profile(engine) }
+    }
+    func profile(_ engine:Engine) -> String {
+        if let key = ProcessInfo.processInfo.environment[engine.rawValue.uppercased() + "_API_KEY"], !key.trim.isEmpty {
+            return "Chiave da ambiente (prioritaria)"
         }
         let proc = Process(), output = Pipe()
         proc.executableURL = helper
-        proc.arguments = ["--profile"]
+        proc.arguments = [engine == .openai ? "--openai-profile" : "--profile"]
         proc.standardOutput = output
         do {
             try proc.run()
             let data = output.fileHandleForReading.readDataToEndOfFile()
-            profile = String(data:data,encoding:.utf8)?.trim ?? "Profilo non disponibile"
-        } catch { profile = "Impossibile aprire il Portachiavi" }
+            return String(data:data,encoding:.utf8)?.trim ?? "Profilo non disponibile"
+        } catch { return "Impossibile aprire il Portachiavi" }
     }
-    func configure() {
+    func configure(_ engine:Engine) {
         guard !busy && !configuring else { return }
         let proc = Process()
         proc.executableURL = helper
+        if engine == .openai { proc.arguments = ["--openai"] }
         proc.terminationHandler = { _ in
             Task { @MainActor in
                 self.configuring = false
+                self.apiStatus[engine.rawValue] = nil
                 self.refreshProfile()
                 NSApp.activate(ignoringOtherApps:true)
             }
         }
         configuring = true
         do { try proc.run() }
-        catch { configuring = false; profile = error.localizedDescription }
+        catch { configuring = false; profiles[engine] = error.localizedDescription }
     }
     @Published var confirm = false
     @Published var showAction = false
@@ -99,34 +173,46 @@ let titles = ["running":"In corso", "failed":"Errore", "completed":"Completato",
     @Published var worktree = ""
     private var input: Pipe?
     var agents: [Agent] { form.tasks.filter(\.enabled) }
-    var plan: [Agent] { agents + (summary.enabled ? [summary] : []) }
-    var busy: Bool { phase == "running" || phase == "stopping" }
-    var ready: Bool { project != home && !form.name.trim.isEmpty && !form.goal.trim.isEmpty && !agents.isEmpty && plan.allSatisfy(\.valid) }
+    var plan: [Agent] { agents + [summary,executor,verifier].filter(\.enabled) }
+    var busy: Bool { phase == "approval" || phase == "running" || phase == "stopping" }
+    var ready: Bool { selected?.available == true && (!executor.enabled || availableWriters.contains(executor.engine)) && !form.name.trim.isEmpty && !form.goal.trim.isEmpty && !agents.isEmpty && plan.allSatisfy(\.valid) }
     var confirmation: String {
         var message = "\(plan.count) incarichi. "
-        message += form.write ? "Il primo agente potrà modificare file. " : "Solo lettura. "
-        if form.worktree { message += "Worktree separato. " }
-        if agents.contains(where: { isClaude($0.model) }) {
-            message += "Invio ad Anthropic di prompt, stato Git e possibili estratti di codice."
-        }
+        message += executor.enabled ? "Chiederò conferma prima delle modifiche. " : "Solo lettura. "
+        if form.worktree { message += "Worktree separato da HEAD, senza modifiche locali. " }
+        let choices = Engine.allCases.filter { engine in plan.contains { $0.engine == engine } }
+        message += "Obiettivo, codice e risultati possono essere condivisi con " + choices.map(\.title).joined(separator:", ") + "."
+        if choices.contains(where: \.api) { message += " Le API sono a consumo." }
         return message
     }
-    func choose() {
-        let p = NSOpenPanel()
-        p.canChooseDirectories = true
-        p.canChooseFiles = false
-        p.directoryURL = project
-        if p.runModal() == .OK, let url = p.url { project = url; form.write = false }
+    func command(_ value:String) {
+        do {
+            try input?.fileHandleForWriting.write(contentsOf:Data((value+"\n").utf8))
+            phase = "running"
+            if value == "retry" {
+                retryable = false
+                error = ""
+                rows = rows.map { $0.state == "completed" ? $0 : Event(state:"waiting") }
+            }
+        } catch let failure { phase = "failed"; error = failure.localizedDescription }
+    }
+    func reset() {
+        try? input?.fileHandleForWriting.close()
+        input = nil
+        phase = ""
+        retryable = false
     }
     func stop() {
         phase = "stopping"
         try? input?.fileHandleForWriting.write(contentsOf: Data("stop\n".utf8))
     }
     func start() {
-        guard ready, !busy else { return }
+        guard ready, !busy, !configuring else { return }
         var config = form
         config.tasks = agents
         config.summary = summary.enabled ? summary : nil
+        config.executor = executor.enabled ? executor : nil
+        config.verifier = verifier.enabled ? verifier : nil
         rows = plan.map { _ in Event(state:"waiting") }
         error = ""; log = []; directory = ""; worktree = ""
         phase = "running"
@@ -135,12 +221,9 @@ let titles = ["running":"In corso", "failed":"Errore", "completed":"Completato",
         process.currentDirectoryURL = project
         process.standardInput = pipe
         process.standardOutput = out
-        let env = ProcessInfo.processInfo.environment
-        let paths = [env["CODEX_WORKFLOWS_NODE"] ?? "", "/opt/homebrew/bin/node", "/usr/local/bin/node",
-                     home.appendingPathComponent(".cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin/node").path]
-        let node = paths.first { !$0.isEmpty && FileManager.default.isExecutableFile(atPath:$0) }
-        process.executableURL = URL(fileURLWithPath:node ?? "/usr/bin/env")
-        process.arguments = (node == nil ? ["node"] : []) + [desktop.appendingPathComponent("bridge.mjs").path]
+        let (node,prefix) = nodeCommand()
+        process.executableURL = node
+        process.arguments = prefix + [desktop.appendingPathComponent("bridge.mjs").path]
         do {
             let data = try JSONEncoder().encode(config) + Data([10])
             try process.run()
@@ -154,15 +237,23 @@ let titles = ["running":"In corso", "failed":"Errore", "completed":"Completato",
                         } else {
                             directory = event.directory ?? directory
                             worktree = event.worktree ?? worktree
+                            if event.state == "approval" {
+                                target = event.text ?? project.path
+                                phase = "approval"
+                                continue
+                            }
                             if event.state != "running" {
                                 error = event.text ?? ""
                                 phase = event.state
+                                retryable = event.retryable == true
+                                if retryable { continue }
                                 return
                             }
                         }
                     }
+                    guard input === pipe else { return }
                     error = "Il motore si è chiuso senza risultato. Verifica Node.js 22.19 o successivo."
-                } catch let failure { error = failure.localizedDescription }
+                } catch let failure { guard input === pipe else { return }; error = failure.localizedDescription }
                 phase = "failed"
             }
             try pipe.fileHandleForWriting.write(contentsOf:data)
@@ -173,43 +264,60 @@ let titles = ["running":"In corso", "failed":"Errore", "completed":"Completato",
 struct AgentEditor: View {
     @Binding var agent: Agent
     var remove: (() -> Void)?
+    var choices: [Engine] = Provider.all.map(\.preferred)
     var body: some View {
         VStack(spacing:8) {
             HStack {
                 Toggle("Attivo", isOn:$agent.enabled).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 TextField("Ruolo", text:$agent.label).font(.headline).textFieldStyle(.plain)
                 Spacer()
-                Picker("Modello",selection:$agent.model) {
-                    Text("Codex predefinito").tag("")
-                    ForEach(models,id:\.self) { Text($0).tag($0) }
-                    if remove != nil { Divider(); ForEach(claudeModels) { model in Text(model.name).tag(model.id) } }
-                }.labelsHidden().frame(width:190).disabled(!agent.enabled)
-                if let remove { Button(action:remove) { Image(systemName:"trash") }.buttonStyle(.borderless).help("Rimuovi agente") }
+                Picker("Ambiente",selection:Binding(get:{agent.engine},set:{agent.select($0)})) {
+                    ForEach(choices,id:\.self) { engine in
+                        Text(engine.title).tag(engine)
+                    }
+                }.labelsHidden().frame(width:145).disabled(!agent.enabled)
+                Group {
+                    if agent.engine == .openai {
+                        TextField("ID modello API",text:$agent.model)
+                    } else {
+                        Picker("Modello",selection:$agent.model) {
+                            if !agent.engine.api { Text("Predefinito").tag("") }
+                            if agent.engine == .codex {
+                                ForEach(models,id:\.self) { Text($0).tag($0) }
+                            } else {
+                                if agent.engine == .claude {
+                                    ForEach(["opus","sonnet","haiku"],id:\.self) { Text($0.capitalized).tag($0) }
+                                }
+                                ForEach(claudeModels) { model in Text(model.name).tag(model.id) }
+                            }
+                        }.labelsHidden()
+                    }
+                }.frame(width:178).disabled(!agent.enabled)
+                if let remove {
+                    Button(action:remove) { Image(systemName:"trash") }.buttonStyle(.borderless).help("Rimuovi agente")
+                } else { Color.clear.frame(width:15,height:1).accessibilityHidden(true) }
             }
             if agent.enabled {
+                if !agent.engine.installed {
+                    Text("CLI " + agent.engine.title + " non trovata. Installa la CLI ufficiale oppure scegli un altro ambiente.").foregroundStyle(.orange)
+                }
                 TextField("Scrivi la mansione",text:$agent.prompt,axis:.vertical).lineLimit(1...5)
             }
-        }.padding(12).background(.background,in:RoundedRectangle(cornerRadius:12))
+        }.padding(10).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:12))
     }
 }
 
 struct Panel: View {
-    @StateObject var s = Session()
+    @ObservedObject var s: Session
 
     var setup: some View {
-        VStack(alignment:.leading,spacing:12) {
-            HStack {
-                Button("Impostazioni Anthropic…",systemImage:"key") { s.configure() }
-                    .keyboardShortcut(",",modifiers:.command).disabled(s.configuring)
-                Text(s.profile).font(.callout).foregroundStyle(.secondary)
-            }
-            Divider()
+        VStack(alignment:.leading,spacing:10) {
             TextField("Nome del workflow",text:$s.form.name).font(.title2.bold()).textFieldStyle(.plain)
             Text("Obiettivo").font(.headline)
-            TextField("Quale risultato vuoi ottenere?", text:$s.form.goal,axis:.vertical).lineLimit(3...7)
+            TextField("Quale risultato vuoi ottenere?", text:$s.form.goal,axis:.vertical).lineLimit(2...7)
                 .textFieldStyle(.plain).padding(12).background(.background,in:RoundedRectangle(cornerRadius:12))
             HStack {
-                Text("Agenti").font(.headline)
+                Text("Analisi in sola lettura").font(.headline)
                 Text("\(s.agents.count) attivi").foregroundStyle(.secondary)
                 Spacer()
                 Button("Aggiungi agente",systemImage:"plus") { s.form.tasks.append(Agent(label:"Agente \(s.form.tasks.count+1)",prompt:"")) }.disabled(s.form.tasks.count>=16)
@@ -219,6 +327,14 @@ struct Panel: View {
             }
             Text("Sintesi dei risultati").font(.headline)
             AgentEditor(agent:$s.summary)
+            Text("Correzioni e verifica").font(.headline)
+            if s.availableWriters.isEmpty {
+                Label("Per attivare l’esecutore scegli Plugin nelle Impostazioni.",systemImage:"info.circle").foregroundStyle(.secondary)
+            } else { AgentEditor(agent:$s.executor,choices:s.availableWriters) }
+            if s.executor.enabled {
+                Label("Solo l’esecutore può modificare i file, dopo la tua conferma. Scegli Codex o Claude Code.",systemImage:"pencil").foregroundStyle(.orange)
+            }
+            AgentEditor(agent:$s.verifier)
             Divider()
             HStack {
                 Stepper("In parallelo  \(s.form.concurrency)",value:$s.form.concurrency,in:1...16)
@@ -226,15 +342,10 @@ struct Panel: View {
                 Toggle("Resoconto in diretta",isOn:$s.form.report)
             }
             Toggle("Crea un worktree Git separato da HEAD",isOn:$s.form.worktree)
-            if let first = s.agents.first, !isClaude(first.model) {
-                Toggle("Permetti al primo agente di modificare i file (" + first.label + ")",isOn:$s.form.write)
+            if s.plan.contains(where:{ $0.engine.api }) {
+                Text("API a consumo. Gli agenti ricevono incarico, stato Git ed estratti richiesti.").foregroundStyle(.orange)
             }
-            if s.form.write { Text("Gli altri agenti lavorano in parallelo e potrebbero vedere modifiche parziali.").foregroundStyle(.orange) }
-            if s.agents.contains(where:{isClaude($0.model)}) {
-                Label("Claude riceverà obiettivo, incarico, stato Git ed eventuali differenze o estratti richiesti. Solo lettura.",systemImage:"arrow.up.right.circle").foregroundStyle(.orange)
-            }
-        }.onChange(of:s.agents.first?.id) { _,_ in s.form.write = false }
-         .onChange(of:s.agents.first?.model) { _,_ in s.form.write = false }
+        }
     }
     var tracking: some View {
         let count = s.rows.filter { ["completed","failed","stopped"].contains($0.state) }.count
@@ -251,11 +362,11 @@ struct Panel: View {
                         if event.state == "running" { ProgressView().controlSize(.small) }
                         else { Image(systemName:event.state == "completed" ? "checkmark.circle.fill" : event.state == "failed" ? "exclamationmark.triangle" : "circle").foregroundStyle(event.state == "completed" ? Color.green : Color.secondary) }
                         Text(agent.label).bold()
-                        Text(agent.model.isEmpty ? "Codex" : agent.model).foregroundStyle(.secondary)
+                        Text(agent.engine.title + (agent.model.isEmpty ? "" : " · " + agent.model)).foregroundStyle(.secondary)
                         Spacer()
                         Text(event.state == "waiting" && !s.busy ? "Non avviato" : titles[event.state] ?? event.state)
                     }
-                    if let text = event.text, !s.busy || s.form.report {
+                    if let text = event.text, !s.busy || s.phase == "approval" || s.form.report {
                         Text(text).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                     }
                 }.padding(14).background(.background,in:RoundedRectangle(cornerRadius:12))
@@ -267,55 +378,93 @@ struct Panel: View {
         }
     }
     var body: some View {
-        VStack(spacing:0) {
-            HStack {
-                Image(nsImage:NSApp.applicationIconImage).resizable().frame(width:38,height:38)
-                VStack(alignment:.leading) {
-                    Text("Workflow").font(.headline)
-                    Text(s.project == home ? "Seleziona un progetto" : s.project.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(s.project.path)
-                }
-                Spacer()
-                if s.phase.isEmpty {
-                    Button("Azione Codex",systemImage:"plus.rectangle.on.folder") { s.showAction = true }
-                        .popover(isPresented:$s.showAction) {
-                            VStack(alignment:.leading,spacing:12) {
-                                Text("Avvio dalla barra del progetto").font(.headline)
-                                Text("Nelle impostazioni dell’ambiente locale di Codex aggiungi un’azione chiamata Workflow. Incolla questo comando e salva.")
-                                Text(s.action).font(.body.monospaced()).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
-                                Button("Copia comando",systemImage:"doc.on.doc") {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(s.action,forType:.string)
-                                    s.showAction = false
+        NavigationSplitView {
+            Sidebar(s:s)
+        } detail: {
+            Group {
+                if let item = s.selected, item.available || !s.phase.isEmpty {
+                    ScrollView {
+                        Group { if s.phase.isEmpty { setup } else { tracking } }
+                            .frame(maxWidth:890,alignment:.leading).padding(20).frame(maxWidth:.infinity)
+                    }
+                    .safeAreaInset(edge:.bottom, spacing:12) { actions }
+                    .navigationTitle(item.name)
+                    .navigationSubtitle(item.path)
+                    .toolbar {
+                        ToolbarItemGroup {
+                            if !item.github.isEmpty,let url = URL(string:item.github) {
+                                Button("Apri su GitHub",systemImage:"arrow.up.right.square") { NSWorkspace.shared.open(url) }.help(item.github)
+                            }
+                            Button("Repository GitHub",systemImage:"link") { s.edit = item }
+                                .disabled(!s.phase.isEmpty).help("Modifica collegamento GitHub")
+                            Button("Azione Codex",systemImage:"plus.rectangle.on.folder") { s.showAction = true }
+                                .popover(isPresented:$s.showAction) {
+                                    VStack(alignment:.leading,spacing:12) {
+                                        Text("Avvio dalla barra del progetto").font(.headline)
+                                        Text("Nelle impostazioni dell’ambiente locale di Codex aggiungi un’azione chiamata Workflow. Incolla questo comando e salva.")
+                                        Text(s.action).font(.body.monospaced()).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                                        Button("Copia comando",systemImage:"doc.on.doc") {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(s.action,forType:.string)
+                                            s.showAction = false
+                                        }
+                                    }.padding(18).frame(width:380)
                                 }
-                            }.padding(18).frame(width:380)
                         }
-                    Button("Cambia progetto…") { s.choose() }
+                    }
+                } else {
+                    ContentUnavailableView {
+                        Label(s.selected == nil ? "Aggiungi un progetto" : "Cartella non disponibile",systemImage:"folder.badge.plus")
+                    } description: {
+                        Text("Scegli una cartella locale. Puoi collegare il repository GitHub anche in seguito.")
+                    } actions: {
+                        Button("Aggiungi progetto…") { s.addProject() }.buttonStyle(.borderedProminent)
+                    }.navigationTitle("Extensible Workflows")
                 }
-            }.padding(20)
-            Divider()
-            ScrollView { Group { if s.phase.isEmpty { setup } else { tracking } }.padding(20).frame(maxWidth:.infinity,alignment:.leading) }.background(Color(nsColor:.controlBackgroundColor).opacity(0.35)).background(Color.primary.opacity(0.045))
-            Divider()
+            }.frame(minWidth:660,minHeight:510)
+        }
+        .safeAreaInset(edge:.top) {
+            if let message = s.startupNotice {
+                HStack {
+                    Label(message,systemImage:"info.circle").font(.callout)
+                    Spacer()
+                    SettingsLink { Text("Impostazioni…") }.simultaneousGesture(TapGesture().onEnded { s.settingsTab = 1 })
+                    Button("Chiudi",systemImage:"xmark") { s.startupNotice = nil }.labelsHidden().buttonStyle(.borderless)
+                }.padding(12).background(.regularMaterial)
+            }
+        }
+        .sheet(item:$s.edit) { item in ProjectEditor(s:s,item:item) }
+        .alert("Avviare il workflow in \(s.project.lastPathComponent)?",isPresented:$s.confirm) {
+            Button("Annulla",role:.cancel) {}
+            Button("Avvia") { s.start() }
+        } message: { Text(s.confirmation) }
+    }
+    var actions: some View {
             HStack {
                 if s.phase.isEmpty {
-                    Text(s.project == home ? "Scegli una cartella con Cambia progetto." : !s.ready ? "Completa nome, obiettivo e almeno un incarico attivo." : s.form.write ? "Scrittura nel progetto abilitata" : "Solo lettura").foregroundStyle(.secondary)
+                    Text(!s.ready ? "Verifica obiettivo, incarichi e modelli." : s.executor.enabled ? "Conferma prima delle modifiche" : "Solo lettura").foregroundStyle(.secondary)
                     Spacer()
                     Button("Avvia workflow", systemImage:"play.fill") { s.confirm = true }.disabled(!s.ready || s.configuring).buttonStyle(.borderedProminent)
+                } else if s.phase == "approval" {
+                    VStack(alignment:.leading) {
+                        Text("Autorizzi le modifiche con " + s.executor.engine.title + "?").bold()
+                        Text(s.target).lineLimit(1).truncationMode(.middle).help(s.target)
+                    }
+                    Spacer()
+                    Button("Interrompi") { s.stop() }
+                    Button("Applica correzioni") { s.command("approve") }.buttonStyle(.borderedProminent)
                 } else if s.busy {
                     Text("Mantieni aperta la finestra durante l’esecuzione.").foregroundStyle(.secondary)
                     Spacer()
                     Button("Interrompi",role:.destructive) { s.stop() }.disabled(s.phase == "stopping")
                 } else {
                     Spacer()
-                    Button("Torna alla configurazione") { s.phase = "" }
+                    Button("Torna alla configurazione") { s.reset() }
+                    if s.retryable {
+                        Button("Riprova incarichi falliti") { s.command("retry") }.buttonStyle(.borderedProminent)
+                    }
                 }
-            }.padding(18)
-        }.frame(minWidth:600,minHeight:520).interactiveDismissDisabled(s.busy).onAppear { s.refreshProfile() }
-        .alert("Avviare il workflow in \(s.project.lastPathComponent)?",isPresented:$s.confirm) {
-            Button("Annulla",role:.cancel) {}
-            Button("Avvia") { s.start() }
-        } message: {
-            Text(s.confirmation)
-        }
+            }.padding(.horizontal,18).padding(.vertical,12).actionSurface().padding(.horizontal,18).padding(.bottom,12)
     }
 }
 class Delegate: NSObject, NSApplicationDelegate {
@@ -327,8 +476,28 @@ class Delegate: NSObject, NSApplicationDelegate {
 }
 @main struct Workflows: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
+    @StateObject var s = Session()
+    @Environment(\.openSettings) private var openSettings
     var body: some Scene {
-        Window("Codex Extensible Workflows",id:"workflow") { Panel() }
-            .defaultSize(width:730,height:790).restorationBehavior(.disabled)
+        Window("Extensible Workflows",id:"workflow") {
+            Panel(s:s).onAppear {
+                if !s.started { s.started = true; s.checkAll(atLaunch:true) }
+            }
+        }
+            .defaultSize(width:1090,height:800).restorationBehavior(.disabled)
+            .commands {
+                CommandGroup(replacing:.newItem) {
+                    Button("Aggiungi progetto…") { s.addProject() }.keyboardShortcut("o").disabled(!s.phase.isEmpty || s.edit != nil)
+                }
+                CommandGroup(after:.appInfo) {
+                    Button("Verifica aggiornamenti…") {
+                        s.settingsTab = 1
+                        openSettings()
+                        s.checkAll()
+                    }.disabled(s.configuring || s.scanning || !s.phase.isEmpty || s.checkingGitHub)
+                }
+                SidebarCommands()
+            }
+        Settings { AppSettings(s:s) }
     }
 }

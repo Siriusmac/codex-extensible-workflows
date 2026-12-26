@@ -3,7 +3,7 @@
     "codex-extensible-workflows": {
       "command": "./bin/codex-workflows-mcp",
       "cwd": ".",
-      "env_vars": ["CODEX_BIN", "CODEX_HOME", "CODEX_WORKFLOWS_NODE", "ANTHROPIC_API_KEY"]
+      "env_vars": ["CODEX_BIN", "CODEX_HOME", "CODEX_WORKFLOWS_NODE", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CLAUDE_BIN"]
     }
   }
 }

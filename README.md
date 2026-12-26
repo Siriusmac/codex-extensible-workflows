@@ -1,18 +1,24 @@
-# Codex Extensible Workflows
+# Extensible Workflows for macOS
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Upstream: pi-extensible-workflows](https://img.shields.io/badge/upstream-pi--extensible--workflows-blue)](https://github.com/vekexasia/pi-extensible-workflows)
 
-**Workflow is a native macOS frontend for running multi-agent workflows with Codex.**
-One ZIP contains the SwiftUI app, the Codex plugin and a user-level installer.
-Set the goal, assign each agent a role and model, and follow the run without
-writing a prompt to launch it. The plugin also exposes a conversational wizard
-and a scripting interface inside Codex.
+**Extensible Workflows coordinates Codex, Claude Code, OpenAI Responses and Anthropic Messages.**
+Use the native SwiftUI app independently or start a guided workflow from
+either CLI plugin. One installer includes the app and both local marketplaces.
+The app launches the same engine as the plugins over private pipes.
 
 This is an independent MIT-licensed adaptation of Andrea "vekexasia" Baccega’s
 [pi-extensible-workflows](https://github.com/vekexasia/pi-extensible-workflows).
 The [upstream comparison](#upstream-relationship) and [NOTICE](NOTICE.md)
 describe which concepts came from Pi and how the Codex runtime differs.
+
+## Download 0.9.0
+
+[Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.0/Extensible-Workflows-0.9.0-arm64.zip)
+or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.0).
+Choose the installer ZIP in **Assets**. GitHub’s source archives contain the code
+and build scripts. The app is ad-hoc signed and has not been notarized by Apple.
 
 ## A workflow in two views
 
@@ -21,25 +27,88 @@ describe which concepts came from Pi and how the Codex runtime differs.
 | [![Workflow setup showing two agents and a final synthesis](docs/screenshots/setup.png)](docs/screenshots/setup.png) | [![One task finished, one running and synthesis waiting](docs/screenshots/progress.png)](docs/screenshots/progress.png) |
 | Select a project, edit assignments and choose models. | See which tasks have finished and which are waiting. |
 
-Screenshots show the Italian interface with sample data. Select either image
+Screenshots from 0.6.2 show the Italian interface with sample data. Select either image
 to see it at full size.
 
-## Install the app and plugin together
+## Install the app and select providers
 
-The 0.6.2 preview targets macOS 15 or later on Apple silicon and Intel.
-Install Git, Node.js 22.19+ and a signed-in Codex CLI with plugin support.
+Version 0.9.0 targets macOS 15 or later on Apple silicon.
+Install Git and Node.js 22.19+. Sign in to the official CLIs you want to use.
 The installer also checks for the Node runtime bundled with ChatGPT.
 
-1. Extract the entire `Workflow-0.6.2-macOS.zip` archive. If you have the
+1. Extract the entire `Extensible-Workflows-0.9.0-arm64.zip` archive. If you have the
    source checkout, [build the ZIP locally](#development-and-validation).
-2. Quit Workflow and open `Installa.command` alongside `Workflow.app`.
-   It copies the app to `~/Applications`, registers the bundled
-   `workflow-desktop` marketplace and installs
-   `codex-extensible-workflows@workflow-desktop` for the current user.
-3. Start a fresh Codex task to load the plugin. If an earlier copy from
-   another marketplace is active, disable that copy to avoid duplicate tools.
-4. Open Workflow and choose **Cambia progetto…** to select a trusted Git
-   checkout. Use **Impostazioni Anthropic…** only if you want Claude reviews.
+2. Quit Workflow and open `Installa.command` alongside `Extensible Workflows.app`.
+   It backs up the old app and preserves legacy launcher paths on upgrade.
+3. Open **Extensible Workflows → Impostazioni…** (Command-comma). Choose
+   Plugin or API separately for each provider. Under Plugin, install or
+   update the bundled plugin for the selected client, then start a fresh task.
+   The plugin IDs are `codex-extensible-workflows@workflow-desktop` and
+   `workflow@workflow-desktop`. Claude Code supports `/workflow:start`.
+   The settings include [ChatGPT with Codex](https://chatgpt.com/download/),
+   [Claude Desktop](https://claude.com/download) and CLI setup links.
+   [Claude Code](https://code.claude.com/docs/en/setup) needs `--restricted`
+   (2.1.248+). Switching to API preserves existing plugin installations.
+4. Add a trusted local project with **+** or Command-O. The sidebar remembers
+   projects and the last selection. Drafts stay in memory until you quit.
+   A GitHub link is optional. The suggested origin and manual URLs are
+   normalized to HTTPS. Editing the link never changes Git configuration.
+   Removing a project from the sidebar keeps its folder and runs.
+
+## Updates and diagnostics
+
+Open **Extensible Workflows → Verifica aggiornamenti…** or **Impostazioni →
+Aggiornamenti e diagnostica**. Startup scans read the CLI inventories for
+the current user. Codex checks the bundled marketplace and other configured
+Workflow sources. Claude Code reports the scopes visible from the home directory.
+The panel compares installed and bundled versions and flags duplicate copies.
+Manual API checks request only the provider model list. They do not run inference.
+
+GitHub checks on launch and automatic plugin updates are separate opt-ins.
+The updater skips inactive, missing, newer, unrecognized and API-mode plugins
+and pauses on active duplicates. Before an upgrade it copies the previous
+plugin to `~/Library/Application Support/Extensible Workflows/Backups`.
+On failure it attempts recovery and verifies the active version. A failed
+verification shows the backup location. Start a new client session after changes.
+
+App updates require confirmation. Publish a stable **immutable** GitHub release
+in this repository using a tag like `v0.9.0` and the unmodified package named
+`Extensible-Workflows-0.9.0-arm64.zip` with the matching version. The updater
+requires the GitHub SHA-256 digest, expected path, bundle identifier, arm64
+executable and valid signature. It trusts the public GitHub repository and
+HTTPS. Ad-hoc signing does not verify publisher identity. A private or missing
+release cannot be installed automatically. The app preserves a local backup
+before replacing the copy in the user's Applications folder.
+
+### Testing updates from 0.9.0
+
+Install 0.9.0 manually if you are upgrading an older app. This is the first
+version with the release checker. Select **Verifica aggiornamenti…** to
+compare against the latest public stable release. With 0.9.0 installed and
+v0.9.0 marked latest, the expected result is no newer version.
+
+To test a plugin upgrade, leave an older active plugin from the bundled
+marketplace installed, select Plugin for that provider and enable automatic
+plugin updates in Settings. Quit and reopen the app. Check that the installed
+version matches the bundled one and open a fresh client session. A complete
+app upgrade requires a higher version, such as 0.9.1, and user confirmation.
+Save in-memory drafts first.
+
+## Engines and access
+
+| Engine | Access | Roles |
+| --- | --- | --- |
+| `codex` | Codex CLI, optional CODEX_BIN | All |
+| `claude` | Claude Code CLI, optional CLAUDE_BIN | All, file tools only |
+| `openai` | OpenAI Responses API, exact model ID | Read-only |
+| `anthropic` | Anthropic Messages API, catalog model | Read-only |
+
+Select an engine per task, synthesis or verification. CLI authentication
+and usage limits belong to the respective client. Workflow does not extract
+session credentials or switch to a paid API if a CLI fails. Under **Impostazioni → API**, configure separate global Keychain profiles. OPENAI_API_KEY
+and ANTHROPIC_API_KEY override the respective profiles for API requests.
+Direct API calls can incur charges. Code, assignments and earlier reports
+may cross provider boundaries. Review the selected project before starting.
 
 > [!NOTE]
 > The preview is ad-hoc signed. Apple has not notarized it and Gatekeeper
@@ -49,16 +118,24 @@ The installer also checks for the Node runtime bundled with ChatGPT.
 ## Run from the native app
 
 For a first run, give one agent a code review and a second agent a test plan.
-Keep **Solo lettura** selected and use **Avvia workflow** to confirm the plan.
+Leave **Esecutore** off and use **Avvia workflow** to confirm the plan.
 Enable **Resoconto in diretta** for interim results and a timestamped log.
 The progress bar counts settled tasks, including failures. Final synthesis
 starts after the parallel tasks succeed.
 
 - Configure 1–16 agents. Toggle individual assignments or the final synthesis.
   Codex model choices come from the local cache.
-- Only the first active agent can be granted write access, and only if it
-  uses Codex. Other agents may observe partial changes. A separate Git worktree
-  starts from committed HEAD and excludes uncommitted edits.
+- Parallel reviews and synthesis are read-only. Enable **Esecutore** to
+  allow one CLI agent to edit after a second confirmation in the app.
+  Enable **Collaudatore** for a final read-only assessment. Claude Code uses
+  Read, Glob and Grep, plus Edit and Write only for the executor. It has no shell.
+  A separate Git worktree starts from HEAD and excludes uncommitted edits.
+- **Riprova incarichi falliti** reuses completed operations in the current
+  window. Inspect partial edits before retrying an interrupted writer.
+- With MCP, pass an explicit `engine` per task. Optional `executor` and
+  `verifier` take a prompt, engine, optional label and model. The MCP client
+  must obtain permission before submitting an executor. The native confirmation
+  dialog applies only to desktop runs. Legacy model-only calls retain old routing.
 - Keep the window open until the run finishes. **Interrompi** cancels the run.
   Results stay in the window and under `.codex/workflow-runs/` in the project.
   Exclude this directory from version control.
@@ -171,7 +248,7 @@ when the review passes or the iteration limit is reached (five by default).
 #### Claude reviewers
 
 Available API IDs: `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2`, `claude-opus-5-5`. Availability and billing depend on the account.
-Open **Impostazioni Anthropic** in Workflow to save or switch the global
+Open **Impostazioni → Anthropic → API** in Extensible Workflows to save or switch the global
 Keychain profile. An empty field activates an existing profile. The default
 uses the legacy account for Opus 5.5. macOS may request Keychain access
 when the helper changes. An explicit `ANTHROPIC_API_KEY` overrides Keychain
@@ -186,7 +263,7 @@ For guided workflows, select a model on an individual review task.
 Use `agent("Review the pending changes", { model: "claude-opus-5-6" })`
 for a standalone scripted review.
 
-The developer still runs in Codex. The plugin sends the review prompt, Git
+In reviewLoop the developer still runs in Codex. The plugin sends the review prompt, Git
 status and requested diffs or file excerpts to Anthropic's Messages API using
 the configured key. Claude can inspect the checkout through read-only tools.
 Running tests and editing files are developer-agent tasks. With
@@ -227,7 +304,7 @@ The plugin exposes eight local MCP tools:
   its running Codex child processes.
 
 Codex agents launch non-interactive sessions, and named handle turns resume
-their prior session. Claude reviews use the Anthropic API. Runs are stored in
+their prior session. Legacy Claude reviews use the Anthropic API. Runs are stored in
 `<cwd>/.codex/workflow-runs/<runId>/`.
 
 ## Quiet execution and progress
@@ -327,8 +404,8 @@ npm test
 ./scripts/package-mac.sh
 ```
 
-The build produces `desktop/Workflow.app`. Packaging writes
-`dist/Workflow-0.6.2-macOS.zip`. Rebuild after changing embedded engine files.
+The build produces `desktop/Extensible Workflows.app`. Packaging writes
+`dist/Extensible-Workflows-0.9.0-arm64.zip`. Rebuild after changing embedded engine files.
 The npm package is private to prevent accidental npm publication.
 
 See [HANDOFF.md](HANDOFF.md) for the current checkpoint, validation and

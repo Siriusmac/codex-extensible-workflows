@@ -1,8 +1,7 @@
-import { isAnthropic } from "../anthropic-review.mjs";
 import { createInterface } from "node:readline";
-import { runGuidedWorkflow } from "../server.mjs";
+import { runGuidedWorkflow, retryWorkflow } from "../server.mjs";
 
-// A private pipe per window. Accept only the declarative form, never scripts.
+// A private pipe per window. Never accept scripts or retry paths from the project.
 const controller = new AbortController();
 const input = createInterface({ input: process.stdin });
 const send = data => process.stdout.write(JSON.stringify(data) + "\n");
@@ -11,36 +10,66 @@ process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
 process.stdout.on("error", stop);
 input.on("close", stop);
-let started = false;
-input.on("line", async line => {
-  if (started) {
-    if (line === "stop") stop();
-    return;
-  }
-  started = true;
+let form, approve, failed, busy = false;
+
+async function execute(snapshot) {
+  busy = true;
+  failed = null;
   try {
-    const form = JSON.parse(line);
-    const task = ({label, prompt, model}, i) => ({ id: "a" + i, label, prompt, model,
-      sandbox: form.write === true && i === 0 && !isAnthropic(model) ? "workspace-write" : "read-only" });
+    const task = ({label, prompt, model, engine}, i) => ({
+      id: "a" + i, label, prompt, model, engine, sandbox:"read-only",
+    });
     const tasks = form.tasks.map(task);
     const synthesis = form.summary ? task(form.summary, -1) : false;
-    const run = await runGuidedWorkflow({
-      cwd: process.cwd(), name: form.name, goal: form.goal, tasks, synthesis,
-      progressUpdates: form.report === true, concurrency: form.concurrency,
-      sandbox: "read-only", approvalPolicy: "never", worktree: form.worktree === true,
-    }, false, {
+    const executor = form.executor && task(form.executor, -2);
+    const verifier = form.verifier && task(form.verifier, -3);
+    const lifecycle = {
       signal: controller.signal,
-      onStarted: info => send({ state: "running", directory: info.runDirectory }),
+      failedSnapshot: snapshot,
+      onFailure(state) { failed = state; },
+      onStarted: info => send({ state:"running", directory:info.runDirectory }),
+      beforeWrite(key, cwd) {
+        if (!executor) throw new Error("Nessun esecutore autorizzato");
+        send({ state:"approval", text:cwd });
+        return new Promise((resolve, reject) => {
+          const abort = () => reject(controller.signal.reason);
+          controller.signal.addEventListener("abort", abort, {once:true});
+          approve = () => {
+            controller.signal.removeEventListener("abort", abort);
+            approve = null;
+            resolve();
+          };
+        });
+      },
       onAgent(key, state, value) {
-        const index = key === "agent/1" ? tasks.length : tasks.findIndex(t => key === "parallel/guided/" + t.id + "/agent/1");
+        const index = key.startsWith("agent/") ? tasks.length + Number(key.slice(6)) - 1
+          : tasks.findIndex(t => key === "parallel/guided/" + t.id + "/agent/1");
         if (index >= 0) send({ index, state, text: value === undefined ? undefined : String(value) });
       },
-    });
-    send({ state: run.state, directory: run.runDirectory, worktree: run.worktreeDirectory });
+    };
+    const run = snapshot ? await retryWorkflow({cwd:process.cwd(),runId:snapshot.id}, lifecycle)
+      : await runGuidedWorkflow({
+          cwd:process.cwd(), name:form.name, goal:form.goal, tasks, synthesis, executor, verifier,
+          progressUpdates:form.report === true, concurrency:form.concurrency,
+          sandbox:"read-only", approvalPolicy:"never", worktree:form.worktree === true,
+        }, false, lifecycle);
+    send({ state:run.state, directory:run.runDirectory, worktree:run.worktreeDirectory });
   } catch (error) {
-    send({ state: controller.signal.aborted ? "stopped" : "failed", text: error.message, directory: error.runDirectory });
+    send({state:controller.signal.aborted ? "stopped" : "failed", text:error.message,
+      directory:error.runDirectory, worktree:failed?.worktreeDirectory, retryable:!!failed});
   } finally {
-    input.close();
-    process.stdin.destroy();
+    busy = false;
+    if (!failed || controller.signal.aborted) {
+      input.close();
+      process.stdin.destroy();
+    }
   }
+}
+input.on("line", line => {
+  if (!form) {
+    try { form = JSON.parse(line); } catch { send({state:"failed",text:"Configurazione non valida"}); input.close(); return; }
+    void execute();
+  } else if (line === "stop") stop();
+  else if (line === "approve") approve?.();
+  else if (line === "retry" && !busy && failed) void execute(failed);
 });

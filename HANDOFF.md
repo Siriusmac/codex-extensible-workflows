@@ -1,9 +1,45 @@
-# Codex Extensible Workflows handoff
+# Extensible Workflows handoff
 
-## 0.6.2 native desktop preview · 2026-12-26
+## 0.9.0 macOS release · 2026-12-26
 
-Development now includes a native SwiftUI frontend and a Codex plugin
-delivered together in one macOS ZIP. The primary branch is
+Release tag [v0.9.0](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.0)
+targets main. Attach `Extensible-Workflows-0.9.0-arm64.zip` as a release asset
+only. Keep generated binaries and archives out of Git. The app is ad-hoc
+signed for Apple silicon, macOS 15+. It is not notarized.
+
+### Release verification and next test
+
+- Check that the public latest release is stable, has the expected tag, reports
+  immutable assets and exposes the ZIP with a matching size and SHA-256 digest.
+- Start 0.9.0 and run **Verifica aggiornamenti…**. The same version must not
+  trigger a reinstall. Earlier desktop versions require a manual upgrade.
+- Use an older active bundled plugin to test startup synchronization. Confirm
+  the new version from a fresh client session. Keep third-party copies intact.
+- Test the full app replacement from 0.9.0 when the next higher stable version
+  ships. Verify confirmation, restart, backup and plugin synchronization.
+- If a published asset needs a correction, increment all version fields,
+  rebuild and publish under a new tag. Never move a published tag.
+
+The 0.9.0 release adds Updates.swift for immutable public GitHub releases,
+Diagnostics.swift for settings and checks, and plugin-manager.mjs for inventory,
+backup and recovery. The supplied Workflow.svg is the source for Workflow.png.
+The Codex 0.6.2 → 0.9.0 upgrade and forced rollback were verified in isolated
+homes. Claude Code tests use a mock CLI. No live API probe or end-to-end app
+replacement from a published release has been verified. See README for the
+release contract. Keep both startup network checks and automatic upgrades opt-in.
+
+The app is now Extensible Workflows. Build arm64 only. SwiftUI uses the native
+split view, Settings scene and Liquid Glass on macOS 26+ with older material
+fallback. Projects.swift normalizes GitHub links, Sidebar.swift manages
+local folders, and Settings.swift defines the provider registry and optional
+plugin installation. Existing marketplace IDs and Keychain accounts remain
+stable. On upgrade the installer preserves the old path with a symlink.
+
+The macOS ZIP includes the standalone SwiftUI frontend and Codex and Claude Code plugins.
+The engine accepts codex, claude, openai and anthropic. The last two use
+read-only API tools. The desktop bridge gates the single writer and keeps a
+failed snapshot for selective retry. Keep legacy guided key ordering intact.
+Claude Code requires --restricted. Live validation with a signed-in CLI remains pending. Do not treat the presence of Claude Desktop as CLI availability. The primary branch is
 [main](https://github.com/Siriusmac/codex-extensible-workflows) and the
 license is MIT. Keep the desktop and plugin paths working independently.
 
@@ -13,9 +49,9 @@ license is MIT. Keep the desktop and plugin paths working independently.
 | `desktop/bridge.mjs` | One private pipe per window, guided runs and cancellation |
 | `server.mjs` | Shared engine, MCP tools, durable state and Codex execution |
 | `anthropic-models.json`, `anthropic-review.mjs` | Shared Claude catalog and read-only review tools |
-| `desktop/AnthropicKeychain.swift` | Global Keychain profiles and authenticated Anthropic requests |
-| `scripts/build-mac.sh`, `scripts/package-mac.sh` | Universal app, icon, embedded marketplace and installer archive |
-| `desktop/Installa.command` | Current-user installation of both the app and the plugin |
+| `desktop/AnthropicKeychain.swift` | Per-provider Keychain profiles and authenticated requests |
+| `scripts/build-mac.sh`, `scripts/package-mac.sh` | Apple silicon app, icon, embedded marketplace and installer archive |
+| `desktop/Installa.command` | Current-user installation of the app, with plugin installation in Settings |
 
 The desktop window launches the bundled bridge directly. A Codex chat uses
 the installed MCP copy. Rebuild the app and reinstall the plugin after engine
@@ -25,9 +61,9 @@ The status bar counts settled tasks. Detailed reports are opt-in. The
 
 ## Validation checkpoint
 
-- 21 Node tests passed. The desktop bridge tests cover queue order, model
+- 29 Node tests passed, including mocked Claude Code and Responses API coverage. The desktop bridge tests cover queue order, model
   selection, write scope, synthesis and cancellation.
-- A read-only run on an isolated project snapshot completed through both
+- In 0.6.2 a read-only run on an isolated project snapshot completed through both
   MCP and the native UI. The UI showed two concurrent Codex agents and one
   final synthesis. All seven targeted project tests passed. Remote storage
   and authenticated production behavior were outside the test.
@@ -159,9 +195,9 @@ Anthropic key.
 
 ## Installation and pickup
 
-Use Node.js 22.19+, Git, Codex CLI with plugin support and Xcode on macOS.
-Run `./scripts/package-mac.sh`, extract `dist/Workflow-0.6.2-macOS.zip`
-and run `Installa.command`. The app lives in `~/Applications/Workflow.app`.
+Use Node.js 22.19+, Git and Xcode on macOS. Both CLIs are optional.
+Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.0-arm64.zip`
+and run `Installa.command`. The app lives in `~/Applications/Extensible Workflows.app`.
 Its embedded marketplace is `workflow-desktop`. Disable any duplicate
 development installation and start a fresh task. Configure the toolbar
 action separately for each project using **Azione Codex**.
