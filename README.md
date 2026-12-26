@@ -13,10 +13,10 @@ This is an independent MIT-licensed adaptation of Andrea "vekexasia" Baccega’s
 The [upstream comparison](#upstream-relationship) and [NOTICE](NOTICE.md)
 describe which concepts came from Pi and how the Codex runtime differs.
 
-## Download 0.9.0
+## Download 0.9.1
 
-[Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.0/Extensible-Workflows-0.9.0-arm64.zip)
-or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.0).
+[Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.1/Extensible-Workflows-0.9.1-arm64.zip)
+or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.1).
 Choose the installer ZIP in **Assets**. GitHub’s source archives contain the code
 and build scripts. The app is ad-hoc signed and has not been notarized by Apple.
 
@@ -32,11 +32,11 @@ to see it at full size.
 
 ## Install the app and select providers
 
-Version 0.9.0 targets macOS 15 or later on Apple silicon.
+Version 0.9.1 targets macOS 15 or later on Apple silicon.
 Install Git and Node.js 22.19+. Sign in to the official CLIs you want to use.
 The installer also checks for the Node runtime bundled with ChatGPT.
 
-1. Extract the entire `Extensible-Workflows-0.9.0-arm64.zip` archive. If you have the
+1. Extract the entire `Extensible-Workflows-0.9.1-arm64.zip` archive. If you have the
    source checkout, [build the ZIP locally](#development-and-validation).
 2. Quit Workflow and open `Installa.command` alongside `Extensible Workflows.app`.
    It backs up the old app and preserves legacy launcher paths on upgrade.
@@ -72,8 +72,8 @@ On failure it attempts recovery and verifies the active version. A failed
 verification shows the backup location. Start a new client session after changes.
 
 App updates require confirmation. Publish a stable **immutable** GitHub release
-in this repository using a tag like `v0.9.0` and the unmodified package named
-`Extensible-Workflows-0.9.0-arm64.zip` with the matching version. The updater
+in this repository using a tag like `v0.9.1` and the unmodified package named
+`Extensible-Workflows-0.9.1-arm64.zip` with the matching version. The updater
 requires the GitHub SHA-256 digest, expected path, bundle identifier, arm64
 executable and valid signature. It trusts the public GitHub repository and
 HTTPS. Ad-hoc signing does not verify publisher identity. A private or missing
@@ -82,17 +82,13 @@ before replacing the copy in the user's Applications folder.
 
 ### Testing updates from 0.9.0
 
-Install 0.9.0 manually if you are upgrading an older app. This is the first
-version with the release checker. Select **Verifica aggiornamenti…** to
-compare against the latest public stable release. With 0.9.0 installed and
-v0.9.0 marked latest, the expected result is no newer version.
-
-To test a plugin upgrade, leave an older active plugin from the bundled
-marketplace installed, select Plugin for that provider and enable automatic
-plugin updates in Settings. Quit and reopen the app. Check that the installed
-version matches the bundled one and open a fresh client session. A complete
-app upgrade requires a higher version, such as 0.9.1, and user confirmation.
-Save in-memory drafts first.
+In 0.9.0, enable both startup options in **Aggiornamenti e diagnostica**.
+Save any drafts and reopen the app. When GitHub lists 0.9.1 as latest,
+confirm **Aggiorna e riavvia…** in Settings. After restart, check for
+**App aggiornata · 0.9.1** and matching installed and bundled versions
+for each active plugin from the bundled marketplace. Start a fresh client
+session to load the updated plugin. Versions before 0.9.0 require manual
+installation.
 
 ## Engines and access
 
@@ -405,7 +401,7 @@ npm test
 ```
 
 The build produces `desktop/Extensible Workflows.app`. Packaging writes
-`dist/Extensible-Workflows-0.9.0-arm64.zip`. Rebuild after changing embedded engine files.
+`dist/Extensible-Workflows-0.9.1-arm64.zip`. Rebuild after changing embedded engine files.
 The npm package is private to prevent accidental npm publication.
 
 See [HANDOFF.md](HANDOFF.md) for the current checkpoint, validation and

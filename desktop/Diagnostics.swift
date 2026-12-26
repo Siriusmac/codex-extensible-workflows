@@ -87,6 +87,8 @@ extension Session {
                                 startupNotice = [startupNotice,"Extensible Workflows " + latest.version + " disponibile."].compactMap{$0}.joined(separator:"  ")
                             }
                             releaseStatus = "Disponibile " + latest.version + (latest.package == nil ? " · Download manuale" : "")
+                        } else if latest.version == Release.current && !latest.draft && !latest.prerelease {
+                            releaseStatus = "App aggiornata · " + Release.current
                         } else { releaseStatus = "Nessuna versione più recente" }
                     } else { releaseStatus = "Nessuna release pubblica accessibile" }
                 } catch { releaseStatus = "GitHub non raggiungibile o risposta non valida" }

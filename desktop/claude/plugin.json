@@ -1,6 +1,6 @@
 {
   "name": "workflow",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Workflow for Claude Code. Run guided multi-agent reviews, approved corrections and verification.",
   "license": "MIT",
   "mcpServers": {

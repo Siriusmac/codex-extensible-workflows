@@ -4,6 +4,11 @@ This changelog covers the independent Codex adaptation. The original project
 has its own release history at
 https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md.
 
+## [0.9.1](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.1) - 2026-12-26
+
+- Show the installed version in Diagnostics when it matches the latest stable GitHub release.
+- Bundle both plugins at 0.9.1 for startup synchronization.
+
 ## [0.9.0](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.0) - 2026-12-26
 
 - Added plugin inventory, duplicate warnings, optional startup upgrades and recovery.

@@ -1,5 +1,13 @@
 # Extensible Workflows handoff
 
+## 0.9.1 macOS release · 2026-12-26
+
+Publish build 12 as immutable v0.9.1 with `Extensible-Workflows-0.9.1-arm64.zip`.
+Start the installed 0.9.0 with both startup options enabled. Follow the
+README upgrade test and confirm that the previous app remains in a backup
+under ~/Applications. The new status **App aggiornata · 0.9.1** requires
+a successful GitHub check against the matching stable release.
+
 ## 0.9.0 macOS release · 2026-12-26
 
 Release tag [v0.9.0](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.0)
@@ -196,7 +204,7 @@ Anthropic key.
 ## Installation and pickup
 
 Use Node.js 22.19+, Git and Xcode on macOS. Both CLIs are optional.
-Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.0-arm64.zip`
+Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.1-arm64.zip`
 and run `Installa.command`. The app lives in `~/Applications/Extensible Workflows.app`.
 Its embedded marketplace is `workflow-desktop`. Disable any duplicate
 development installation and start a fresh task. Configure the toolbar

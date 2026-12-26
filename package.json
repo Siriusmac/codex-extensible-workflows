@@ -1,6 +1,6 @@
 {
   "name": "codex-extensible-workflows",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Extensible Workflows for macOS orchestrates Codex, Claude Code and read-only API agents through a native app and two plugins.",
   "private": true,
   "type": "module",

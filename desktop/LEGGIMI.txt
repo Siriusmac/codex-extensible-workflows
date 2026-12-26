@@ -1,4 +1,4 @@
-Extensible Workflows 0.9.0 • Anteprima locale per macOS 15+, solo Apple Silicon
+Extensible Workflows 0.9.1 • Anteprima locale per macOS 15+, solo Apple Silicon
 
 1. Servono Git e Node.js 22.19 o successivo. È supportato il runtime di ChatGPT.
    Per usare gli agenti CLI, installa Codex o Claude Code e accedi dal client
