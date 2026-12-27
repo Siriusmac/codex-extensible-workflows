@@ -13,34 +13,38 @@ This is an independent MIT-licensed adaptation of Andrea "vekexasia" Baccega’s
 The [upstream comparison](#upstream-relationship) and [NOTICE](NOTICE.md)
 describe which concepts came from Pi and how the Codex runtime differs.
 
-## Download 0.9.5
+## Download 0.9.6
 
-Start with a read-only review and decide what to fix after reading the
-results. Version 0.9.5 can reuse those results for edits and verification.
-It also adds an optional, confirmed copy from Keychain to local storage.
+Turn a GitHub issue into a review, choose the agents and check their findings.
+Return to a completed analysis later to apply corrections and verify the result
+without paying for another round of reviews.
 
-[Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.5/Extensible-Workflows-0.9.5-arm64.zip)
-or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.5).
+[Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.6/Extensible-Workflows-0.9.6-arm64.zip)
+or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.6).
 Choose the installer ZIP in **Assets**. GitHub’s source archives contain the code
 and build scripts. The app is ad-hoc signed and has not been notarized by Apple.
 
-## A workflow in two views
+## From issue to verified changes
 
-| Configure the team | Follow execution |
+| Choose a project and resume a review | Track progress and token usage |
 | --- | --- |
-| [![Workflow setup showing two agents and a final synthesis](docs/screenshots/setup.png)](docs/screenshots/setup.png) | [![One task finished, one running and synthesis waiting](docs/screenshots/progress.png)](docs/screenshots/progress.png) |
-| Select a project, edit assignments and choose models. | See which tasks have finished and which are waiting. |
+| [![Atlas project with one pending review and two configured agents](docs/screenshots/setup.png)](docs/screenshots/setup.png) | [![One review complete, one in progress and synthesis waiting](docs/screenshots/progress.png)](docs/screenshots/progress.png) |
 
-Screenshots from 0.6.2 show the Italian interface with sample data. Select either image
-to see it at full size.
+**Issue GitHub** brings the selected issue into the workflow. Review the
+assignment before starting. Closing an issue remains a separate action.
+
+[![Reading a GitHub issue and preparing a fix with verification](docs/screenshots/issues.png)](docs/screenshots/issues.png)
+
+These previews use the Italian SwiftUI views from 0.9.6 with sample data.
+Select an image for full size.
 
 ## Install the app and select providers
 
-Version 0.9.5 targets macOS 15 or later on Apple silicon.
+Version 0.9.6 targets macOS 15 or later on Apple silicon.
 Install Git and Node.js 22.19+. Sign in to the official CLIs you want to use.
 The installer also checks for the Node runtime bundled with ChatGPT.
 
-1. Extract the entire `Extensible-Workflows-0.9.5-arm64.zip` archive. If you have the
+1. Extract the entire `Extensible-Workflows-0.9.6-arm64.zip` archive. If you have the
    source checkout, [build the ZIP locally](#development-and-validation).
 2. Quit Workflow and open `Installa.command` alongside `Extensible Workflows.app`.
    It backs up the old app and preserves legacy launcher paths on upgrade.
@@ -59,10 +63,35 @@ The installer also checks for the Node runtime bundled with ChatGPT.
    normalized to HTTPS. Editing the link never changes Git configuration.
    Removing a project from the sidebar keeps its folder and runs.
 
+## Pending reviews and GitHub permissions
+
+- The sidebar counts completed desktop reviews with no completed editor.
+  Choose **Riprendi** to read an existing review and add corrections without
+  rerunning analysis. **Archivia** hides it while preserving the run files.
+  Compatible 0.9.5 reviews are included. Keep the original folder, run files
+  and any separate worktree. Check for changes since the review. Reopened
+  sessions meter only new work. The badge indicates workflow stage, not
+  whether findings remain valid.
+- Install [GitHub CLI](https://cli.github.com/) and sign in with
+  `gh auth login`. In the project link editor, allow reading issues or
+  reading, creating and closing them. Access starts disabled and resets on
+  repository changes. These are local app preferences. The active CLI
+  account determines actual GitHub access. The app stores no GitHub tokens.
+- **Issue GitHub** lists up to 100 open issues. Read the selected title
+  and body before preparing a workflow. This replaces the draft name and
+  goal. An installed CLI writer enables editing followed by verification.
+  With API-only access use review mode. Check the target folder and the
+  planned agents before starting. Close an issue explicitly after confirming
+  the fix is available. The integration does not commit or push changes.
+- For trusted projects matching Git origin, optionally authorize local edits
+  at launch. This skips the separate editor prompt only for the matching
+  folder and repository. Separate worktrees still require confirmation.
+  Disable this option in the project editor to restore the extra prompt.
+
 ## Updates and diagnostics
 
 Open **Extensible Workflows → Verifica aggiornamenti…** or **Impostazioni →
-Aggiornamenti e diagnostica**. Startup scans read the CLI inventories for
+Aggiornamento**. Startup scans read the CLI inventories for
 the current user. Codex checks the bundled marketplace and other configured
 Workflow sources. In plugin mode, Claude Code reports the scopes visible from the home directory.
 The panel compares installed and bundled versions and flags duplicate copies.
@@ -76,20 +105,21 @@ On failure it attempts recovery and verifies the active version. A failed
 verification shows the backup location. Start a new client session after changes.
 
 App updates require confirmation. Publish a stable **immutable** GitHub release
-in this repository using a tag like `v0.9.5` and the unmodified package named
-`Extensible-Workflows-0.9.5-arm64.zip` with the matching version. The updater
+in this repository using a tag like `v0.9.6` and the unmodified package named
+`Extensible-Workflows-0.9.6-arm64.zip` with the matching version. The updater
 requires the GitHub SHA-256 digest, expected path, bundle identifier, arm64
 executable and valid signature. It trusts the public GitHub repository and
 HTTPS. Ad-hoc signing does not verify publisher identity. A private or missing
 release cannot be installed automatically. The app preserves a local backup
 before replacing the copy in the user's Applications folder.
 
-### Upgrade to 0.9.5
+### Upgrade to 0.9.6
 
 Finish any follow-up steps and save drafts before restarting. In 0.9.0
-or later, open **Aggiornamenti e diagnostica**, choose **Verifica ora**,
+through 0.9.5, open **Aggiornamenti e diagnostica**, choose **Verifica ora**,
 then confirm **Aggiorna e riavvia…**. Earlier versions need the installer.
-After restart, verify the app version and check each active bundled plugin.
+After restart, open **Impostazioni → Aggiornamento** to check the app and active plugins.
+Provider settings are now under **Modelli**.
 If automatic plugin updates are off, choose **Aggiorna plugin** and open
 a fresh client session.
 
@@ -99,7 +129,7 @@ The sidebar shows the last completed guided review for each project. When
 there is no completed review, an icon marks the latest failed or interrupted
 attempt. Hover over the date to see its meaning and time.
 
-In **Impostazioni → Fornitori → API → Configura…**, choose Keychain (default)
+In **Impostazioni → Modelli → API → Configura…**, choose Keychain (default)
 or **File locale** for each provider. To reuse a saved key, choose **Copia dal Portachiavi al file locale…**
 with the field empty. **Copia e attiva** reads the selected profile once,
 replaces its local file and verifies the copy before activating it. The
@@ -139,7 +169,7 @@ actual billing. A subscription may cover CLI use.
 
 If Claude Code reports a missing login, run `claude auth login` in Terminal
 (use `~/.local/bin/claude auth login` for the native installer if needed).
-Check **Aggiornamenti e diagnostica** and retry. A saved API key is separate.
+Check **Aggiornamento** and retry. A saved API key is separate.
 
 ## Engines and access
 
@@ -152,7 +182,7 @@ Check **Aggiornamenti e diagnostica** and retry. A saved API key is separate.
 
 Select an engine per task, synthesis or verification. CLI authentication
 and usage limits belong to the respective client. Workflow does not extract
-session credentials or switch to a paid API if a CLI fails. Under **Impostazioni → Fornitori → API**, configure separate global credential profiles. OPENAI_API_KEY
+session credentials or switch to a paid API if a CLI fails. Under **Impostazioni → Modelli → API**, configure separate global credential profiles. OPENAI_API_KEY
 and ANTHROPIC_API_KEY override the respective profiles for API requests.
 Direct API calls can incur charges. Code, assignments and earlier reports
 may cross provider boundaries. Review the selected project before starting.
@@ -173,17 +203,17 @@ starts after the parallel tasks succeed.
 - Configure 1–16 agents. Toggle individual assignments or the final synthesis.
   Codex model choices come from the local cache.
 - Parallel reviews and synthesis are read-only. Enable **Esecutore** to
-  allow one CLI agent to edit after a second confirmation in the app.
+  allow one CLI agent to edit. The app asks again unless the project has a matching local edit authorization.
   Enable **Collaudatore** for a final read-only assessment. Claude Code uses
   Read, Glob and Grep, plus Edit and Write only for the executor. It has no shell.
   A separate Git worktree starts from HEAD and excludes uncommitted edits.
-- In 0.9.5, choose **Correzioni e verifica…** on the completed results screen
+- In 0.9.6, choose **Correzioni e verifica…** on the completed results screen
   to add editing, verification or both. If the editor already ran, choose
   **Verifica…**. Select the models and limit the assignment to the findings
   you want addressed. Confirm the target folder before any writes.
   The original agents and synthesis are reused in the same project or worktree.
   Only new calls add to usage. You can verify again after a later edit.
-  Returning to configuration or closing the window ends this option.
+  After closing the window, use **Riprendi** for completed reviews without edits.
 - **Riprova incarichi falliti** reuses completed operations in the current
   window. Inspect partial edits before retrying an interrupted writer.
 - With MCP, pass an explicit `engine` per task. Optional `executor` and
@@ -302,7 +332,7 @@ when the review passes or the iteration limit is reached (five by default).
 #### Claude reviewers
 
 Available API IDs: `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5`, `claude-fable-5-2`, `claude-opus-5-5`. Availability and billing depend on the account.
-Open **Impostazioni → Fornitori → Anthropic → API** in Extensible Workflows to save or switch the global
+Open **Impostazioni → Modelli → Anthropic → API** in Extensible Workflows to save or switch the global
 credential profile. An empty field activates an existing profile. The default
 uses the legacy account for Opus 5.5. macOS may request Keychain access
 when the helper changes. An explicit `ANTHROPIC_API_KEY` overrides either store
@@ -459,7 +489,7 @@ npm test
 ```
 
 The build produces `desktop/Extensible Workflows.app`. Packaging writes
-`dist/Extensible-Workflows-0.9.5-arm64.zip`. Rebuild after changing embedded engine files.
+`dist/Extensible-Workflows-0.9.6-arm64.zip`. Rebuild after changing embedded engine files.
 The npm package is private to prevent accidental npm publication.
 
 See [HANDOFF.md](HANDOFF.md) for the current checkpoint, validation and

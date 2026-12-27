@@ -1,7 +1,7 @@
 {
   "name": "workflow",
-  "version": "0.9.5",
-  "description": "Workflow for Claude Code. Run guided multi-agent reviews, approved corrections and verification.",
+  "version": "0.9.6",
+  "description": "Coordinate Codex and Claude Code reviews, apply approved fixes and verify changes. The macOS app also reopens reviews and prepares workflows from GitHub issues.",
   "license": "MIT",
   "mcpServers": {
     "workflow": {

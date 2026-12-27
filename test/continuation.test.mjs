@@ -92,3 +92,67 @@ console.log(JSON.stringify({type:"turn.completed",usage:{input_tokens:10,output_
   }
   if(worktree) assert.equal(items[0].cwd,terminal.worktree);
 });
+
+for (const mode of ["normal","worktree","missing report","invalid owner"]) {
+  test("reopen a saved review in a new desktop process: "+mode,{timeout:15000},async t=>{
+    const cwd = await mkdtemp(join(tmpdir(),"archive-"));
+    t.after(()=>rm(cwd,{recursive:true,force:true}));
+    const git=(...args)=>execFileSync("git",args,{cwd,stdio:"ignore"});
+    git("init","-q");
+    git("-c","user.name=Test","-c","user.email=test@example.com","commit","--allow-empty","-m","fixture");
+    const cli=join(cwd,"mock.mjs");
+    const calls=join(cwd,"calls");
+    await writeFile(cli,`#!${process.execPath}
+import { appendFileSync,writeFileSync } from "node:fs";
+const args=process.argv.slice(2);
+const model=args[args.indexOf("-m")+1];
+appendFileSync(process.env.TEST_CALLS,JSON.stringify({model,cwd:process.cwd(),prompt:args.at(-1),token:process.env.GH_TOKEN})+"\\n");
+writeFileSync(args[args.indexOf("-o")+1],"result-"+model);
+`,{mode:0o755});
+    const config={allowFollowUp:true,goal:"Local review",name:"Test",tasks:[stage("a")],summary:stage("summary"),worktree:mode==="worktree"};
+    const run=async restore=>{
+      const proc=spawn(process.execPath,[fileURLToPath(new URL("../desktop/bridge.mjs",import.meta.url))],{
+        cwd,env:{...process.env,CODEX_BIN:cli,TEST_CALLS:calls,GH_TOKEN:"fixture"}
+      });
+      t.after(()=>proc.kill());
+      const send=data=>proc.stdin.write(JSON.stringify(data)+"\n");
+      send({...config,restore});
+      let result,continued=false;
+      for await (const line of createInterface({input:proc.stdout})) {
+        const e=JSON.parse(line);
+        if(e.index!=null) continue;
+        if(e.state==="approval") {
+          assert.equal((await readFile(calls,"utf8")).trim().split("\n").length,2);
+          proc.stdin.write("approve\n");
+        }
+        if(e.state==="failed" || e.state==="completed") {
+          result=e;
+          if(restore && !continued && e.state==="completed") {
+            continued=true;
+            send({action:"continue",...edit,...check});
+          } else proc.stdin.end();
+        }
+      }
+      return result;
+    };
+    const first=await run();
+    const file=join(first.directory,"state.json");
+    const state=JSON.parse(await readFile(file,"utf8"));
+    const reports=[state.operations["parallel/guided/a0/agent/1"].value,state.operations["agent/1"].value];
+    await writeFile(file,JSON.stringify({...state,script:'throw new Error("untrusted script")'}));
+    if(mode==="missing report") reports.pop();
+    const next=await run({id:state.id,reports,owner:mode==="invalid owner"?"../other":state.worktree?.ownerRunId});
+    const items=(await readFile(calls,"utf8")).trim().split("\n").map(row=>JSON.parse(row));
+    assert(items.every(i=>i.token===undefined));
+    if(mode==="missing report" || mode==="invalid owner"){
+      assert.equal(next.state,"failed");
+      assert.equal(items.length,2);
+    } else {
+      assert.equal(next.state,"completed",next.text);
+      assert.deepEqual(items.map(i=>i.model),["a","summary","edit","check"]);
+      assert(items.every(i=>i.cwd===items[0].cwd));
+      assert.match(items[2].prompt,/result-summary/);
+      assert.match(items[2].prompt,/result-a/);
+    }
+  });
+}

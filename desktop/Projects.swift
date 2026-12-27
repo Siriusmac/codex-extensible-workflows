@@ -4,6 +4,13 @@ struct Project: Identifiable, Codable, Equatable {
     let path: String
     var github: String
     var review: Review?
+    var archived: [String]?
+    var issueAccess: String?
+    var trustedOrigin: String?
+    func permitsLocalEdits(at target:String) -> Bool {
+        !github.isEmpty && trustedOrigin == github && target == path &&
+        folder.resolvingSymlinksInPath().path == path && Self.origin(folder) == github
+    }
     var id: String { path }
     var folder: URL { URL(fileURLWithPath:path, isDirectory:true) }
     var name: String { folder.lastPathComponent }
@@ -92,5 +99,92 @@ extension Project {
             if review.preferred(over:best) { best = review }
         }
         return best
+    }
+}
+
+struct PendingReview: Identifiable {
+    let id: String
+    let name: String
+    let goal: String
+    let date: Date
+    let owner: String?
+    struct Step: Decodable {
+        struct Options: Decodable {
+            let engine: String
+            let model: String?
+            let label: String
+        }
+        let id: String?
+        let prompt: String
+        let options: Options
+    }
+    let tasks: [Step]
+    let summary: Step?
+    let verifier: Step?
+    let reports: [String]
+}
+
+extension Project {
+    // Only import text. Never execute stored scripts, worktree setup or approval policies.
+    func pending() -> [PendingReview] {
+        struct Record: Decodable {
+            struct Args: Decodable {
+                let goal: String
+                let tasks: [PendingReview.Step]
+                let synthesis, verifier, executor, precheck: PendingReview.Step?
+            }
+            struct Op: Decodable { let state: String; let value: String? }
+            struct Tree: Decodable { let ownerRunId: String }
+            let id, name, cwd, state: String
+            let updatedAt: Double
+            let args: Args
+            let operations: [String:Op]
+            let parentRunId: String?
+            let worktree: Tree?
+        }
+        let root = folder.appendingPathComponent(".codex/workflow-runs")
+        guard root.resolvingSymlinksInPath().path == root.path,
+              let runs = try? FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil,options:.skipsHiddenFiles) else { return [] }
+        var results = [PendingReview]()
+        var replaced = Set(archived ?? [])
+        var parents = [String:String]()
+        for run in runs {
+            let url = root.appendingPathComponent(run.lastPathComponent).appendingPathComponent("state.json")
+            guard UUID(uuidString:run.lastPathComponent) != nil,
+                  url.resolvingSymlinksInPath().path == url.path,
+                  let info = try? url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey]),
+                  info.isRegularFile == true, let size = info.fileSize, size <= 16_777_216,
+                  let data = try? Data(contentsOf:url,options:.mappedIfSafe),
+                  let r = try? JSONDecoder().decode(Record.self,from:data),
+                  r.cwd == path, r.id == run.lastPathComponent,
+                  (1...16).contains(r.args.tasks.count), r.updatedAt > 0,
+                  r.updatedAt <= Date().timeIntervalSince1970 * 1000,
+                  r.args.tasks.enumerated().allSatisfy({ $0.element.id == "a\($0.offset)" }) else { continue }
+            let a = r.args
+            parents[r.id] = r.parentRunId
+            var keys = a.tasks.indices.map { "parallel/guided/a\($0)/agent/1" }
+            if a.synthesis != nil { keys.append("agent/1") }
+            if a.executor != nil {
+                let writerIndex = 1 + (a.synthesis == nil ? 0 : 1) + (a.precheck == nil ? 0 : 1)
+                if r.operations["agent/\(writerIndex)"]?.state == "completed" || r.state == "completed" {
+                    if let parent = r.parentRunId { replaced.insert(parent) }
+                }
+                continue
+            }
+            if a.verifier != nil { keys.append("agent/\(a.synthesis == nil ? 1 : 2)") }
+            let values = keys.compactMap { r.operations[$0]?.value }
+            guard r.state == "completed", keys.count == r.operations.count, values.count == keys.count,
+                  keys.allSatisfy({ r.operations[$0]?.state == "completed" }),
+                  r.worktree.map({UUID(uuidString:$0.ownerRunId) != nil}) ?? true else { continue }
+            if let parent = r.parentRunId { replaced.insert(parent) }
+            results.append(PendingReview(id:r.id,name:r.name,goal:a.goal,date:Date(timeIntervalSince1970:r.updatedAt/1000),
+                owner:r.worktree?.ownerRunId,tasks:a.tasks,summary:a.synthesis,verifier:a.verifier,reports:values))
+        }
+        // A successful retry may descend from a failed follow-up.
+        var ancestors = Array(replaced)
+        while let id = ancestors.popLast() {
+            if let parent = parents[id], replaced.insert(parent).inserted { ancestors.append(parent) }
+        }
+        return results.filter { !replaced.contains($0.id) }.sorted { $0.date > $1.date }
     }
 }

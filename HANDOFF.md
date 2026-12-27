@@ -2,7 +2,20 @@
 
 ## Current checkpoint · 2026-12-27
 
-The source tree targets **0.9.5** (build 16, macOS 15+, Apple silicon).
+Release target **0.9.6** (build 17, macOS 15+, Apple silicon).
+The previous release was 0.9.5. This build adds project-scoped
+GitHub CLI issue actions, optional origin-bound editor approval, pending
+review recovery and renamed settings. Recovery rebuilds a guided run from
+text reports only. Keep the worktree in existing-only mode and never replay
+project scripts. Check issue creation and closure with a disposable repository
+during live validation. All 45 automated tests passed with simulated agents
+and offline issue commands. The three README images use the SwiftUI views
+with sample data. Keep real project and account details out of screenshots.
+The updater expects an immutable release tagged v0.9.6 with the exact ZIP
+name below and a GitHub asset digest. Check Settings → Aggiornamento after
+the restart. Provider settings moved to Modelli.
+
+### Previous public build
 [v0.9.5](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.5)
 includes the changes from the local 0.9.4 build. The previous public
 release was v0.9.3. Both bundled plugins use version 0.9.5.
@@ -41,7 +54,7 @@ and has no Apple notarization.
   successful review. When none succeeded, it marks the latest failed or
   stopped attempt. This fallback was verified in the native window.
 - The local package passed isolated installation, signature and architecture
-  checks. Both embedded MCP servers advertised eight tools at 0.9.5.
+  checks. Both embedded MCP servers advertised eight tools at 0.9.6.
 
 ### Next checks
 
@@ -49,7 +62,7 @@ and has no Apple notarization.
    access only. Use a small authorized review to validate actual output,
    metering and the absence of Keychain prompts in local file mode.
 2. Test Claude Code separately with a signed-in CLI supporting `--restricted`.
-3. Test the upgrade from an installed 0.9.3. Check that the backup remains
+3. Test the upgrade from an installed 0.9.5. Check that the backup remains
    available and that both active plugins match the new app version.
    A development checkout can report a different marketplace origin.
    Retest from the installed app before changing marketplace configuration.
@@ -80,6 +93,8 @@ license is MIT. Keep the desktop and plugin paths working independently.
 | Entry point | Responsibility |
 | --- | --- |
 | `desktop/Workflow.swift` | Project selection, agent settings, confirmation, progress, stop and results |
+| `desktop/Projects.swift`, `desktop/Sidebar.swift` | Pending review discovery, archiving, project preferences and origin checks |
+| `desktop/GitHub.swift`, `desktop/Issues.swift` | Scoped GitHub CLI commands, issue selection, creation and closure |
 | `desktop/bridge.mjs` | One private pipe per window, guided runs and cancellation |
 | `server.mjs` | Shared engine, MCP tools, durable state and Codex execution |
 | `anthropic-models.json`, `anthropic-review.mjs` | Shared Claude catalog and read-only review tools |
@@ -239,7 +254,7 @@ Anthropic key.
 ## Installation and pickup
 
 Use Node.js 22.19+, Git and Xcode on macOS. Both CLIs are optional.
-Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.5-arm64.zip`
+Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.6-arm64.zip`
 and run `Installa.command`. The app lives in `~/Applications/Extensible Workflows.app`.
 Its embedded marketplace is `workflow-desktop`. Disable any duplicate
 development installation and start a fresh task. Configure the toolbar

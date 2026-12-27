@@ -217,7 +217,7 @@ function findCodexBinary() {
 
 function agentEnvironment() {
   const environment = { ...process.env };
-  for (const name of ["ANTHROPIC_API_KEY","OPENAI_API_KEY","ANTHROPIC_AUTH_TOKEN","CODEX_API_KEY"]) delete environment[name];
+  for (const name of ["ANTHROPIC_API_KEY","OPENAI_API_KEY","ANTHROPIC_AUTH_TOKEN","CODEX_API_KEY","GH_TOKEN","GITHUB_TOKEN","GH_ENTERPRISE_TOKEN","GITHUB_ENTERPRISE_TOKEN"]) delete environment[name];
   const pathKey = Object.keys(environment).find((key) => key.toLowerCase() === "path") ?? "PATH";
   const nodeDirectory = dirname(process.execPath);
   const entries = (environment[pathKey] ?? "").split(delimiter).filter(Boolean);
@@ -308,7 +308,7 @@ function runWorktreeSetup(command, cwd, sourceRoot, signal) {
   });
 }
 
-async function prepareWorktree(cwd, directory, setup, signal) {
+async function prepareWorktree(cwd, directory, setup, signal, existingOnly = false) {
   const metadataPath = join(dirname(directory), "worktree.json");
   const git = async (...args) => (await runCommand("git", args, {
     cwd, env: agentEnvironment(), timeout: 60_000,
@@ -330,6 +330,7 @@ async function prepareWorktree(cwd, directory, setup, signal) {
     }
     return;
   }
+  if (existingOnly) throw new Error("Worktree originale non disponibile");
   if (exists && metadata) await git("worktree", "remove", "--force", directory);
   else if (exists || existsSync(directory)) throw new Error(`Workflow worktree path already exists: ${directory}`);
   signal.throwIfAborted();
@@ -991,7 +992,7 @@ async function executeWorkflow({ state, cwd, sourceRoot, paths, worktreeDirector
     if (worktreeDirectory) {
       try {
         await access(join(dirname(worktreeDirectory), "state.json"));
-        await prepareWorktree(sourceRoot, worktreeDirectory, state.worktree.setup, runtime.signal);
+        await prepareWorktree(sourceRoot, worktreeDirectory, state.worktree.setup, runtime.signal, state.worktree.existingOnly);
       } catch (error) {
         throw new Error(`WORKTREE_FAILED: ${error.message}`);
       }
@@ -1070,6 +1071,33 @@ export async function startWorkflow(params, resume = false) {
   });
   const info = await started;
   return { ...info, background: true };
+}
+
+// Rebuild a desktop run exclusively from typed fields and inert report strings.
+export async function restoreReview({id, owner, reports}, params) {
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  const cwd = process.cwd();
+  if (!uuid.test(id) || params.executor) throw new Error("Analisi non valida");
+  const args = normalizeGuidedWorkflow(params);
+  const keys = args.tasks.map(t=>"parallel/guided/"+t.id+"/agent/1");
+  for (const stage of [args.synthesis,args.verifier]) {
+    if (stage) keys.push("agent/"+(keys.length-args.tasks.length+1));
+  }
+  if (!Array.isArray(reports) || reports.length !== keys.length ||
+      reports.some(v=>typeof v !== "string")) throw new Error("Analisi incompleta");
+  const directory = runPaths(cwd,id).directory;
+  if (await realpath(directory) !== directory) throw new Error("Percorso analisi non valido");
+  const source = {id, cwd, name:params.name, state:"completed", args,
+    script:GUIDED_WORKFLOW_SCRIPT, progressUpdates:false,
+    defaults:normalizeDefaults({sandbox:"read-only"}),
+    operations:Object.fromEntries(keys.map((key,i)=>[key,{state:"completed",value:reports[i]}]))};
+  if (owner) {
+    if (!uuid.test(owner)) throw new Error("Worktree non valido");
+    source.worktree = {ownerRunId:owner, setup:[], existingOnly:true};
+    source.worktreeDirectory = join(runPaths(cwd,owner).directory,"worktree");
+    if (await realpath(source.worktreeDirectory) !== source.worktreeDirectory) throw new Error("Worktree non disponibile");
+  }
+  return source;
 }
 
 // Desktop only. The caller retains the completed snapshot in the private bridge.

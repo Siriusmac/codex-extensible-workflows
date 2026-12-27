@@ -28,7 +28,7 @@ done
 node scripts/icon.mjs "$icons" "$root/Resources/Workflow.icns"
 cp desktop/AnthropicKeychain.swift "$tmp/main.swift"
 swiftc -target arm64-apple-macosx15.0 "$tmp/main.swift" desktop/LocalKey.swift -o "$tmp/helper"
-swiftc -target arm64-apple-macosx15.0 -parse-as-library desktop/{Workflow,Projects,Sidebar,Settings,Diagnostics,Updates}.swift -o "$tmp/window"
+swiftc -target arm64-apple-macosx15.0 -parse-as-library desktop/{Workflow,Projects,GitHub,Issues,Sidebar,Settings,Diagnostics,Updates}.swift -o "$tmp/window"
 cp "$tmp/helper" "$plugin/bin/AnthropicKeychain"
 cp "$tmp/window" "$root/MacOS/Workflow"
 codesign --force -s - "$plugin/bin/AnthropicKeychain"

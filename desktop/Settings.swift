@@ -99,8 +99,8 @@ struct AppSettings: View {
             if !s.phase.isEmpty { Text("Torna alla configurazione del workflow per modificare l’accesso.") }
             ForEach(Provider.all) { provider in ProviderSettings(s:s,provider:provider) }
             Text("La scelta vale per tutti i progetti. Il plugin permette anche l’avvio dal client. Passare alle API lascia installati i plugin esistenti.").font(.callout).foregroundStyle(.secondary)
-        }.formStyle(.grouped).tabItem { Label("Fornitori",systemImage:"key") }.tag(0)
-            Diagnostics(s:s).tabItem { Label("Aggiornamenti e diagnostica",systemImage:"arrow.triangle.2.circlepath") }.tag(1)
+        }.formStyle(.grouped).tabItem { Label("Modelli",systemImage:NSImage(systemSymbolName:"apple.intelligence",accessibilityDescription:nil) == nil ? "camera.macro" : "apple.intelligence") }.tag(0)
+            Diagnostics(s:s).tabItem { Label("Aggiornamento",systemImage:"arrow.triangle.2.circlepath") }.tag(1)
         }.frame(width:610,height:570)
          .navigationTitle("Impostazioni").onAppear { s.refreshProfile() }
     }

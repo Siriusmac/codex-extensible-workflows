@@ -4,6 +4,13 @@ This changelog covers the independent Codex adaptation. The original project
 has its own release history at
 https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md.
 
+## [0.9.6](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.6) - 2026-12-27
+
+- Reopen or archive completed desktop reviews awaiting edits.
+- Configure issue access and optional local editing approval per project.
+- Read, create and close GitHub issues and prepare a review from a selected issue.
+- Rename the settings tabs to Modelli and Aggiornamento.
+
 ## [0.9.5](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.5) - 2026-12-27
 
 - Offer missing editing and verification steps after a successful desktop review.

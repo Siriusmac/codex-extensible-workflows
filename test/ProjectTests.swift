@@ -33,5 +33,42 @@ struct ProjectTests {
         try add("completed",1000)
         try add("completed",3000)
         precondition(project.history()?.date == Date(timeIntervalSince1970:3))
+        let canonical = root.resolvingSymlinksInPath()
+        var linked = Project(path:canonical.path,github:expected)
+        precondition(!linked.permitsLocalEdits(at:canonical.path))
+        precondition(IssueAction.list.arguments(for:linked) == nil)
+        linked.trustedOrigin = expected
+        precondition(linked.permitsLocalEdits(at:canonical.path))
+        precondition(!linked.permitsLocalEdits(at:canonical.path + "/other"))
+        linked.issueAccess = "read"
+        precondition(IssueAction.list.arguments(for:linked)?.last == "github.com/Test/repo")
+        precondition(IssueAction.create("Test","").arguments(for:linked) == nil)
+        precondition(IssueAction.close(42).arguments(for:linked) == nil)
+        linked.issueAccess = "write"
+        precondition(IssueAction.close(42).arguments(for:linked)?.contains("42") == true)
+        precondition(IssueAction.create("--repo=other/test","-a").arguments(for:linked)?.contains("--title=--repo=other/test") == true)
+        linked.github = "https://github.com/Test/other"
+        precondition(!linked.permitsLocalEdits(at:canonical.path))
+        linked.github = expected
+        let source = UUID().uuidString
+        let child = UUID().uuidString
+        let step: [String:Any] = ["id":"a0","prompt":"read","options":["engine":"codex","label":"A"]]
+        let op = ["state":"completed","value":"First report"]
+        func store(_ id:String,_ edited:Bool) throws {
+            let run = canonical.appendingPathComponent(".codex/workflow-runs/" + id)
+            try FileManager.default.createDirectory(at:run,withIntermediateDirectories:true)
+            var args:[String:Any] = ["tasks":[step],"goal":"Review"]
+            var record:[String:Any] = ["name":"Test","id":id,"cwd":canonical.path,"updatedAt":3000,"state":"completed","operations":["parallel/guided/a0/agent/1":op]]
+            if edited { args["executor"] = step; record["parentRunId"] = source }
+            record["args"] = args
+            try JSONSerialization.data(withJSONObject:record).write(to:run.appendingPathComponent("state.json"))
+        }
+        try store(source,false)
+        precondition(linked.pending().first?.reports == ["First report"])
+        linked.archived = [source]
+        precondition(linked.pending().isEmpty)
+        linked.archived = []
+        try store(child,true)
+        precondition(linked.pending().isEmpty)
     }
 }

@@ -1,4 +1,4 @@
-Extensible Workflows 0.9.5 • Anteprima locale per macOS 15+, solo Apple Silicon
+Extensible Workflows 0.9.6 • Anteprima locale per macOS 15+, solo Apple Silicon
 
 1. Servono Git e Node.js 22.19 o successivo. È supportato il runtime di ChatGPT.
    Per usare gli agenti CLI, installa Codex o Claude Code e accedi dal client
@@ -11,7 +11,7 @@ Extensible Workflows 0.9.5 • Anteprima locale per macOS 15+, solo Apple Silico
    In caso di migrazione crea un collegamento al vecchio percorso per le
    azioni esistenti. La firma è locale, senza Developer ID o notarizzazione.
 
-3. Apri Extensible Workflows → Impostazioni… (⌘,). Scegli per ogni fornitore
+3. Apri Extensible Workflows → Impostazioni… (⌘,). In Modelli scegli per ogni fornitore
    Plugin o API. Per il plugin scegli Installa o aggiorna plugin anche se
    avevi una versione precedente. Apri una nuova sessione in Codex oppure
    usa /workflow:start in Claude Code. I link per il download sono nella
@@ -38,7 +38,7 @@ Extensible Workflows 0.9.5 • Anteprima locale per macOS 15+, solo Apple Silico
    accesso. Le API a consumo consentono analisi, sintesi e verifica in lettura.
    Per OpenAI API indica un ID modello disponibile nel tuo account Responses.
    Obiettivo, codice ed esiti possono passare tra i fornitori selezionati.
-   Solo l’esecutore CLI può scrivere e l’app chiede conferma prima di avviarlo.
+   Solo l’esecutore CLI può scrivere. Di norma l’app chiede una seconda conferma.
    Il worktree separato parte da HEAD ed esclude le modifiche locali.
    Mantieni aperta la finestra. Per ripetere solo i passaggi falliti usa
    Riprova incarichi falliti. Controlla il diff se un esecutore si è interrotto.
@@ -46,23 +46,33 @@ Extensible Workflows 0.9.5 • Anteprima locale per macOS 15+, solo Apple Silico
    senza ripetere l’analisi. Se le correzioni sono già state applicate scegli
    Verifica… e scegli il modello. Indica quali punti affrontare nella
    mansione. Conferma la cartella prima della scrittura. La prosecuzione è
-   disponibile finché resti nella schermata dei risultati.
+   disponibile anche dopo la riapertura per le analisi senza correzioni.
+   In attesa di correzioni mostra le analisi recuperabili. Riprendi apre
+   i risultati senza chiamare gli agenti. Archivia li nasconde senza eliminarli.
+   Dopo la riapertura i consumi riguardano solo gli incarichi nuovi.
    Il riepilogo mostra i token per agente e per sessione, inclusi i nuovi
    tentativi. Con il resoconto in diretta puoi seguire i consumi durante
    il lavoro. La stima in dollari può differire dagli addebiti effettivi,
    soprattutto se usi un abbonamento. Una nuova revisione azzera il contatore.
    I risultati sono in .codex/workflow-runs/ del progetto.
 
-6. In Impostazioni → Aggiornamenti e diagnostica trovi le versioni installate
+   Per le issue installa GitHub CLI e accedi con gh auth login. Dal pulsante
+   di collegamento scegli i permessi per ciascun progetto. Se origin coincide
+   puoi anche autorizzare le correzioni locali all’avvio. Nei worktree separati
+   resta la seconda conferma. In Issue GitHub puoi creare una segnalazione,
+   prepararne la correzione e chiuderla dopo aver controllato il risultato.
+   Controlla il testo prima di avviare. Commit e push sono separati.
+
+6. In Impostazioni → Aggiornamento trovi le versioni installate
    e quelle incluse, le copie aggiuntive e il test API manuale. Il test chiede
    solo l’elenco dei modelli. Il controllo GitHub e gli aggiornamenti automatici
    dei plugin all’avvio sono disattivati inizialmente. Dopo un aggiornamento
    apri una nuova sessione del client. Se il ripristino fallisce usa Mostra backup.
    Verifica aggiornamenti… controlla anche le release pubbliche su GitHub.
    L’installazione richiede conferma e una release immutabile con digest valido.
-   Per aggiornare dalla 0.9.3 completa le azioni sui risultati e salva le
+   Per aggiornare dalla 0.9.5 completa le azioni sui risultati e salva le
    bozze, poi scegli Verifica ora e Aggiorna e riavvia… Controlla che la
-   versione dell’app e dei plugin attivi sia 0.9.5.
+   versione dell’app e dei plugin attivi sia 0.9.6.
 
 Prima di disinstallare elimina eventuali file locali da Configura.
 Per disinstallare rimuovi i plugin codex-extensible-workflows@workflow-desktop

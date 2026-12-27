@@ -1,7 +1,7 @@
 {
   "name": "codex-extensible-workflows",
-  "version": "0.9.5",
-  "description": "Extensible Workflows for macOS orchestrates Codex, Claude Code and read-only API agents through a native app and two plugins.",
+  "version": "0.9.6",
+  "description": "Coordinate Codex and Claude Code reviews, apply approved fixes and verify changes. The macOS app also reopens reviews and prepares workflows from GitHub issues.",
   "author": {
     "name": "Community adaptation"
   },
@@ -21,7 +21,7 @@
   "interface": {
     "displayName": "Codex Extensible Workflows",
     "shortDescription": "Run multi-agent workflows from macOS or Codex",
-    "longDescription": "Extensible Workflows for macOS orchestrates Codex, Claude Code and read-only API agents through a native app and two plugins. Run parallel reviews, synthesize findings, approve an executor and verify changes.",
+    "longDescription": "Coordinate Codex and Claude Code reviews, apply approved fixes and verify changes. The macOS app also reopens reviews and prepares workflows from GitHub issues. Choose CLI or read-only API agents, track token usage and configure permissions per project.",
     "developerName": "Community adaptation",
     "category": "Developer Tools",
     "capabilities": [

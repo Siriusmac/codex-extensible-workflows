@@ -67,7 +67,13 @@ struct FollowUp: Encodable {
     let executor: Agent?
     let verifier: Agent?
 }
+struct Restore: Encodable {
+    let id: String
+    let owner: String?
+    let reports: [String]
+}
 struct FormData: Encodable {
+    var restore: Restore?
     let allowFollowUp = true
     var name = "Analisi del progetto"
     var goal = ""
@@ -123,6 +129,38 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
         didSet { if let data = try? JSONEncoder().encode(projects) { UserDefaults.standard.set(data,forKey:"projects") } }
     }
     @Published var edit: Project?
+    @Published var pending: [String:[PendingReview]] = [:]
+    @Published var issuesProject: Project?
+    func refreshPending(_ item:Project) async {
+        let found = await Task.detached(priority:.utility) { item.pending() }.value
+        guard !Task.isCancelled, let current = projects.first(where:{$0.id == item.id}) else { return }
+        let hidden = Set(current.archived ?? [])
+        pending[item.path] = found.filter { !hidden.contains($0.id) }
+    }
+    private var beforeRestore: (FormData,Agent,Agent,Agent)?
+    func archive(_ id: String) {
+        guard let i = projects.firstIndex(where:{$0.path == project.path}) else { return }
+        projects[i].archived = (projects[i].archived ?? []) + [id]
+        pending[project.path]?.removeAll { $0.id == id }
+    }
+    func reopen(_ review: PendingReview) {
+        guard phase.isEmpty, !configuring else { return }
+        func agent(_ step:PendingReview.Step) -> Agent {
+            Agent(label:step.options.label,prompt:step.prompt,engine:Engine(rawValue:step.options.engine) ?? .codex,model:step.options.model ?? "")
+        }
+        beforeRestore = (form,summary,executor,verifier)
+        form = FormData()
+        form.name = review.name
+        form.goal = review.goal
+        form.tasks = review.tasks.map(agent)
+        form.restore = Restore(id:review.id,owner:review.owner,reports:review.reports)
+        form.worktree = review.owner != nil
+        summary = review.summary.map(agent) ?? Session.newSummary()
+        summary.enabled = review.summary != nil
+        executor = Session.newExecutor()
+        verifier = review.verifier.map(agent) ?? Session.newVerifier()
+        start()
+    }
     @Published var installStatus: [String:String] = [:]
     var drafts: [String:(FormData,Agent,Agent,Agent)] = [:]
     init() {
@@ -199,7 +237,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
         nextEditor = executor
         if let writer = availableWriters.first, !availableWriters.contains(nextEditor.engine) { nextEditor.select(writer) }
         nextEditor.enabled = canEdit
-        nextCheck = verifier
+        nextCheck = form.restore == nil ? verifier : Session.newVerifier()
         nextCheck.id = UUID()
         nextCheck.enabled = canVerify
         showFollowUp = true
@@ -244,9 +282,10 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
     var plan: [Agent] { agents + [summary,executor,verifier].filter(\.enabled) + additions }
     var busy: Bool { phase == "approval" || phase == "running" || phase == "stopping" }
     var ready: Bool { selected?.available == true && (!executor.enabled || availableWriters.contains(executor.engine)) && !form.name.trim.isEmpty && !form.goal.trim.isEmpty && !agents.isEmpty && plan.allSatisfy(\.valid) }
+    var preauthorized: Bool { !form.worktree && selected?.trustedOrigin == selected?.github && selected?.trustedOrigin != nil }
     var confirmation: String {
         var message = "\(plan.count) incarichi. "
-        message += executor.enabled ? "Chiederò conferma prima delle modifiche. " : "Solo lettura. "
+        message += executor.enabled ? (preauthorized ? "L’avvio autorizza le modifiche locali. " : "Chiederò conferma prima delle modifiche. ") : "Solo lettura. "
         if form.worktree { message += "Worktree separato da HEAD, senza modifiche locali. " }
         let choices = Engine.allCases.filter { engine in plan.contains { $0.engine == engine } }
         message += "Obiettivo, codice e risultati possono essere condivisi con " + choices.map(\.title).joined(separator:", ") + "."
@@ -267,6 +306,10 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
     func reset() {
         try? input?.fileHandleForWriting.close()
         input = nil
+        if let saved = beforeRestore {
+            (form,summary,executor,verifier) = saved
+            beforeRestore = nil
+        }
         followUpAvailable = false
         additions = []
         addedWriter = nil
@@ -279,14 +322,14 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
         try? input?.fileHandleForWriting.write(contentsOf: Data("stop\n".utf8))
     }
     func start() {
-        guard ready, !busy, !configuring else { return }
+        guard ready || form.restore != nil, !busy, !configuring else { return }
         var config = form
         config.tasks = agents
         config.summary = summary.enabled ? summary : nil
         config.executor = executor.enabled ? executor : nil
         config.verifier = verifier.enabled ? verifier : nil
         consumption = [:]
-        rows = plan.map { _ in Event(state:"waiting") }
+        rows = config.restore?.reports.map { Event(state:"completed",text:$0) } ?? plan.map { _ in Event(state:"waiting") }
         error = ""; log = []; directory = ""; worktree = ""
         phase = "running"
         let process = Process(), pipe = Pipe(), out = Pipe()
@@ -317,14 +360,20 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
                             directory = event.directory ?? directory
                             worktree = event.worktree ?? worktree
                             if event.state == "approval" {
-                                target = event.text ?? project.path
+                                target = event.text ?? ""
+                                if phase == "running", writer != nil, preauthorized, selected?.permitsLocalEdits(at:target) == true {
+                                    command("approve")
+                                    continue
+                                }
                                 phase = "approval"
                                 continue
                             }
                             if event.state != "running" {
                                 error = event.text ?? ""
                                 if ["completed","failed","stopped"].contains(event.state), !directory.isEmpty {
-                                    updateReview(Project.Review(date:Date(),state:event.state),for:project.path)
+                                    if config.restore?.id != URL(fileURLWithPath:directory).lastPathComponent {
+                                        updateReview(Project.Review(date:Date(),state:event.state),for:project.path)
+                                    }
                                 }
                                 phase = event.state
                                 retryable = event.retryable == true
@@ -339,7 +388,14 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
                 } catch let failure { guard input === pipe else { return }; error = failure.localizedDescription }
                 phase = "failed"
             }
-            try pipe.fileHandleForWriting.write(contentsOf:data)
+            Task {
+                do { try await Task.detached { try pipe.fileHandleForWriting.write(contentsOf:data) }.value }
+                catch let failure {
+                    guard input === pipe else { return }
+                    error = failure.localizedDescription
+                    phase = "failed"
+                }
+            }
         } catch let failure { phase = "failed"; error = failure.localizedDescription }
     }
 }
@@ -408,7 +464,7 @@ struct FollowUpSheet: View {
                 AgentEditor(agent:$s.nextCheck)
             }
             if s.nextEditor.enabled {
-                Label("Prima di modificare i file ti chiederò conferma.", systemImage:"pencil")
+                Label(s.preauthorized ? "Continuando autorizzi le modifiche locali." : "Prima di modificare i file ti chiederò conferma.", systemImage:"pencil")
                 Text(s.worktree.isEmpty ? s.project.path : s.worktree).font(.caption).textSelection(.enabled)
             }
             if !steps.isEmpty {
@@ -434,6 +490,9 @@ struct Panel: View {
 
     var setup: some View {
         VStack(alignment:.leading,spacing:10) {
+            if let items = s.pending[s.project.path], !items.isEmpty {
+                PendingPanel(s:s,items:items)
+            }
             TextField("Nome del workflow",text:$s.form.name).font(.title2.bold()).textFieldStyle(.plain)
             Text("Obiettivo").font(.headline)
             TextField("Quale risultato vuoi ottenere?", text:$s.form.goal,axis:.vertical).lineLimit(2...7)
@@ -454,7 +513,7 @@ struct Panel: View {
                 Label("Per attivare l’esecutore scegli Plugin nelle Impostazioni.",systemImage:"info.circle").foregroundStyle(.secondary)
             } else { AgentEditor(agent:$s.executor,choices:s.availableWriters) }
             if s.executor.enabled {
-                Label("Solo l’esecutore può modificare i file, dopo la tua conferma. Scegli Codex o Claude Code.",systemImage:"pencil").foregroundStyle(.orange)
+                Label(s.preauthorized ? "L’avvio autorizza l’esecutore a modificare i file locali." : "Solo l’esecutore può modificare i file, dopo la tua conferma. Scegli Codex o Claude Code.",systemImage:"pencil").foregroundStyle(.orange)
             }
             AgentEditor(agent:$s.verifier)
             Divider()
@@ -472,6 +531,9 @@ struct Panel: View {
     var tracking: some View {
         let count = s.rows.filter { ["completed","failed","stopped"].contains($0.state) }.count
         return VStack(alignment:.leading,spacing:16) {
+            if s.form.restore != nil {
+                Label("Analisi recuperata. Il codice potrebbe essere cambiato. I consumi includono solo i nuovi incarichi.",systemImage:"clock.arrow.circlepath").foregroundStyle(.secondary)
+            }
             Text(s.form.name).font(.title2.bold())
             Text(s.form.goal).foregroundStyle(.secondary).textSelection(.enabled)
             HStack { Text(titles[s.phase] ?? s.phase).font(.headline); Spacer(); Text("\(count) di \(s.rows.count) conclusi").monospacedDigit() }
@@ -524,11 +586,15 @@ struct Panel: View {
                             .frame(maxWidth:890,alignment:.leading).padding(20).frame(maxWidth:.infinity)
                     }
                     .safeAreaInset(edge:.bottom, spacing:12) { actions }
+                    .task(id:s.phase.isEmpty ? item.id : "") {
+                        if s.phase.isEmpty { await s.refreshPending(item) }
+                    }
                     .navigationTitle(item.name)
                     .navigationSubtitle(item.path)
                     .toolbar {
                         ToolbarItemGroup {
                             if !item.github.isEmpty,let url = URL(string:item.github) {
+                                Button("Issue GitHub",systemImage:"circle.dotted") { s.issuesProject = item }.help("Issue GitHub").disabled(s.busy)
                                 Button("Apri su GitHub",systemImage:"arrow.up.right.square") { NSWorkspace.shared.open(url) }.help(item.github)
                             }
                             Button("Repository GitHub",systemImage:"link") { s.edit = item }
@@ -570,6 +636,7 @@ struct Panel: View {
             }
         }
         .sheet(isPresented:$s.showFollowUp) { FollowUpSheet(s:s) }
+        .sheet(item:$s.issuesProject) { item in IssuesPanel(s:s,item:item) }
         .sheet(item:$s.edit) { item in ProjectEditor(s:s,item:item) }
         .alert("Avviare il workflow in \(s.project.lastPathComponent)?",isPresented:$s.confirm) {
             Button("Annulla",role:.cancel) {}
@@ -579,7 +646,7 @@ struct Panel: View {
     var actions: some View {
             HStack {
                 if s.phase.isEmpty {
-                    Text(!s.ready ? "Verifica obiettivo, incarichi e modelli." : s.executor.enabled ? "Conferma prima delle modifiche" : "Solo lettura").foregroundStyle(.secondary)
+                    Text(!s.ready ? "Verifica obiettivo, incarichi e modelli." : s.executor.enabled ? (s.preauthorized ? "Correzioni locali autorizzate all’avvio" : "Conferma prima delle modifiche") : "Solo lettura").foregroundStyle(.secondary)
                     Spacer()
                     Button("Avvia workflow", systemImage:"play.fill") { s.confirm = true }.disabled(!s.ready || s.configuring).buttonStyle(.borderedProminent)
                 } else if s.phase == "approval" {

@@ -10,7 +10,7 @@ test("macOS projects validate GitHub links, read origin and restore the sidebar"
   execFileSync("git",["init","-q"],{cwd});
   execFileSync("git",["remote","add","origin","git@github.com:Test/repo.git"],{cwd});
   const binary = join(cwd,"test-projects");
-  execFileSync("swiftc",["-parse-as-library","desktop/Projects.swift","test/ProjectTests.swift","-o",binary]);
+  execFileSync("swiftc",["-parse-as-library","desktop/Projects.swift","desktop/GitHub.swift","test/ProjectTests.swift","-o",binary]);
   execFileSync(binary,[cwd]);
 });
 
