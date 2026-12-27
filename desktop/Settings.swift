@@ -30,7 +30,7 @@ extension Session {
         if provider.cli == .claude {
             checks[provider.id] = nil
             installStatus[provider.id] = nil
-            if !api { Task { await inspect(provider) } }
+            if !api { Task { await inspect(provider,action:"passive") } }
         }
     }
     func applyAccess(_ provider:Provider) {
@@ -83,6 +83,7 @@ struct ProviderSettings: View {
                 Link(provider.downloadTitle,destination:URL(string:provider.download)!)
                 Link("Guida alla CLI " + provider.cli.title,destination:URL(string:provider.instructions)!)
                 if provider.cli == .claude {
+                    Text("L’accesso si verifica solo su richiesta. Claude Code può chiedere il Portachiavi durante l’accesso o il lavoro.").font(.callout).foregroundStyle(.secondary)
                     Text("Claude Desktop può richiedere l’installazione separata di Claude Code 2.1.248 o successivo.").font(.callout).foregroundStyle(.secondary)
                 }
             }

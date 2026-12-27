@@ -4,6 +4,13 @@ This changelog covers the independent Codex adaptation. The original project
 has its own release history at
 https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md.
 
+## [0.9.7](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.7) - 2026-12-27
+
+- Show access status and sign-in, installation or configuration actions beside active models.
+- Check Codex login locally and keep Claude authentication and API probes manual.
+- Use passive Claude plugin discovery during routine checks.
+- Read the Anthropic API credential once per agent attempt across tool rounds.
+
 ## [0.9.6](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.6) - 2026-12-27
 
 - Reopen or archive completed desktop reviews awaiting edits.

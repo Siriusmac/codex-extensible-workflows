@@ -39,13 +39,20 @@ extension Session {
         }
     }
     func verifyAPI(_ provider:Provider) {
-        guard !configuring,phase.isEmpty else { return }
+        guard !configuring,!busy else { return }
         configuring = true
         apiStatus[provider.id] = "Verifica in corso…"
         Task {
             let code = await Task.detached {
                 LocalCheck.output(helper,["--probe-"+provider.id]).flatMap{ Int(String(decoding:$0,as:UTF8.self).trim) }
             }.value
+            profiles[provider.api] = profile(provider.api)
+            switch code {
+            case 200: accessStates[provider.api] = .ok
+            case 0,401,403: accessStates[provider.api] = .key
+            case 429: accessStates[provider.api] = .limited
+            default: accessStates[provider.api] = .unknown
+            }
             switch code {
             case 200: apiStatus[provider.id] = "Accesso all’elenco dei modelli verificato"
             case 401,403: apiStatus[provider.id] = "Accesso negato. Verifica chiave e permessi."
@@ -67,7 +74,8 @@ extension Session {
                 // Claude CLI commands can prompt for their own login keychain.
                 if p.cli == .claude && p.preferred.api { continue }
                 let update = atLaunch && automatic && !p.preferred.api
-                await inspect(p,action:update ? "auto" : "scan")
+                let action = p.cli == .claude ? (update ? "passive-auto" : "passive") : (update ? "auto" : "scan")
+                await inspect(p,action:action)
             }
             if automatic {
                 configuring = false
@@ -159,14 +167,16 @@ struct Diagnostics: View {
                 Section(provider.name) {
                     let state = s.checks[provider.id]
                     LabeledContent(provider.cli.title, value:state.map{"CLI "+$0.cli} ?? (provider.cli.installed ? "CLI rilevata" : "CLI non trovata"))
-                    if let state {
-                        if let loggedIn = state.loggedIn {
-                            LabeledContent("Accesso Claude Code", value: loggedIn ? "Connesso" : "Da effettuare")
-                            if !loggedIn {
-                                Text("In Terminale esegui " + (provider.cli.executable == home.path + "/.local/bin/claude" ? "~/.local/bin/claude" : "claude") + " auth login, poi scegli Verifica ora. La chiave API è separata.")
-                                    .textSelection(.enabled).foregroundStyle(.secondary)
-                            }
+                    if !provider.preferred.api {
+                        AccessIndicator(s:s,engine:provider.cli)
+                        if provider.cli == .claude && provider.cli.installed {
+                            Button("Controlla plugin con Claude Code…") {
+                                s.scanning = true
+                                Task { await s.inspect(provider); s.scanning = false }
+                            }.disabled(s.scanning).help("Avvia la CLI. macOS potrebbe richiedere il Portachiavi.")
                         }
+                    }
+                    if let state {
                         LabeledContent("Plugin · " + state.summary,value:(state.installed ?? "—")+"  /  inclusa "+state.available)
                         ForEach(state.duplicates,id:\.self) { item in
                             Label("Altra copia · " + item,systemImage:"exclamationmark.triangle").foregroundStyle(.orange)

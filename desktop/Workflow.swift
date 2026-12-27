@@ -183,6 +183,9 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
     static func newVerifier() -> Agent { Agent(label:"Collaudatore", prompt:"Controlla il diff e le regressioni. Distingui i controlli effettuati dai test ancora necessari.", enabled:false) }
     @Published var retryable = false
     @Published var target = ""
+    @Published var accessStates: [Engine:AccessState] = [:]
+    @Published var checkingAccess: Set<Engine> = []
+    @Published var accessHint: [Engine:String] = [:]
     @Published var profiles: [Engine:String] = [:]
     @Published var configuring = false
     @Published var checks: [String:PluginStatus] = [:]
@@ -221,6 +224,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
             Task { @MainActor in
                 self.configuring = false
                 self.apiStatus[engine.rawValue] = nil
+                self.accessStates[engine] = nil
                 self.refreshProfile()
                 NSApp.activate(ignoringOtherApps:true)
             }
@@ -253,7 +257,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
     func continueReview(_ request:FollowUp) {
         guard phase == "completed", followUpAvailable, let input else { return }
         let steps = [request.executor, request.verifier].compactMap { $0 }
-        guard !steps.isEmpty, steps.allSatisfy(\.valid) else { return }
+        guard !steps.isEmpty, permits(steps) else { return }
         do {
             try input.fileHandleForWriting.write(contentsOf:JSONEncoder().encode(request) + Data([10]))
             if let editor = request.executor { addedWriter = editor }
@@ -281,7 +285,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
     var agents: [Agent] { form.tasks.filter(\.enabled) }
     var plan: [Agent] { agents + [summary,executor,verifier].filter(\.enabled) + additions }
     var busy: Bool { phase == "approval" || phase == "running" || phase == "stopping" }
-    var ready: Bool { selected?.available == true && (!executor.enabled || availableWriters.contains(executor.engine)) && !form.name.trim.isEmpty && !form.goal.trim.isEmpty && !agents.isEmpty && plan.allSatisfy(\.valid) }
+    var ready: Bool { selected?.available == true && (!executor.enabled || availableWriters.contains(executor.engine)) && !form.name.trim.isEmpty && !form.goal.trim.isEmpty && !agents.isEmpty && permits(plan) }
     var preauthorized: Bool { !form.worktree && selected?.trustedOrigin == selected?.github && selected?.trustedOrigin != nil }
     var confirmation: String {
         var message = "\(plan.count) incarichi. "
@@ -335,6 +339,10 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
         let process = Process(), pipe = Pipe(), out = Pipe()
         input = pipe
         process.currentDirectoryURL = project
+        var environment = ProcessInfo.processInfo.environment
+        environment["CODEX_BIN"] = Engine.codex.executable
+        environment["CLAUDE_BIN"] = Engine.claude.executable
+        process.environment = environment
         process.standardInput = pipe
         process.standardOutput = out
         let (node,prefix) = nodeCommand()
@@ -354,6 +362,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
                                 continue
                             }
                             if rows[i].state == "completed" && event.state == "completed" { continue }
+                            if rows[i].state == "running" { noteAccess(plan[i].engine,event:event) }
                             rows[i] = event
                             if config.report { log.append(Date().formatted(date:.omitted,time:.standard) + "   " + plan[i].label + " · " + (titles[event.state] ?? event.state)) }
                         } else {
@@ -401,6 +410,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
 }
 
 struct AgentEditor: View {
+    @ObservedObject var s: Session
     @Binding var agent: Agent
     var remove: (() -> Void)?
     var choices: [Engine] = Provider.all.map(\.preferred)
@@ -437,9 +447,8 @@ struct AgentEditor: View {
                 } else { Color.clear.frame(width:15,height:1).accessibilityHidden(true) }
             }
             if agent.enabled {
-                if !agent.engine.installed {
-                    Text("CLI " + agent.engine.title + " non trovata. Installa la CLI ufficiale oppure scegli un altro ambiente.").foregroundStyle(.orange)
-                }
+                AccessIndicator(s:s,engine:agent.engine,missingModel:agent.engine.api && agent.model.trim.isEmpty)
+                    .frame(maxWidth:.infinity,alignment:.trailing)
                 TextField("Scrivi la mansione",text:$agent.prompt,axis:.vertical).lineLimit(1...5)
             }
         }.padding(10).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:12))
@@ -457,11 +466,11 @@ struct FollowUpSheet: View {
             Text("Gli agenti useranno l’analisi già conclusa. Puoi indicare quali criticità affrontare nella mansione.")
             if s.canEdit {
                 Text("Correzioni").font(.headline)
-                AgentEditor(agent:$s.nextEditor,choices:s.availableWriters)
+                AgentEditor(s:s,agent:$s.nextEditor,choices:s.availableWriters)
             }
             if s.canVerify || s.nextEditor.enabled {
                 Text(s.nextEditor.enabled || s.writer != nil ? "Verifica delle correzioni" : "Verifica in sola lettura").font(.headline)
-                AgentEditor(agent:$s.nextCheck)
+                AgentEditor(s:s,agent:$s.nextCheck)
             }
             if s.nextEditor.enabled {
                 Label(s.preauthorized ? "Continuando autorizzi le modifiche locali." : "Prima di modificare i file ti chiederò conferma.", systemImage:"pencil")
@@ -479,9 +488,10 @@ struct FollowUpSheet: View {
                 Button(s.nextEditor.enabled ? "Continua" : "Avvia verifica") {
                     s.continueReview(FollowUp(executor:s.nextEditor.enabled ? s.nextEditor : nil, verifier:verifying ? s.nextCheck : nil))
                     dismiss()
-                }.keyboardShortcut(.defaultAction).disabled(steps.isEmpty || !steps.allSatisfy(\.valid))
+                }.keyboardShortcut(.defaultAction).disabled(steps.isEmpty || !s.permits(steps))
             }
         }.padding(24).frame(width:670)
+        .task(id:Set(steps.map(\.engine))) { await s.preflight(steps) }
     }
 }
 
@@ -504,18 +514,18 @@ struct Panel: View {
                 Button("Aggiungi agente",systemImage:"plus") { s.form.tasks.append(Agent(label:"Agente \(s.form.tasks.count+1)",prompt:"")) }.disabled(s.form.tasks.count>=16)
             }
             ForEach($s.form.tasks) { $a in
-                AgentEditor(agent:$a,remove:{ [id = a.id] in s.form.tasks.removeAll { $0.id == id } })
+                AgentEditor(s:s,agent:$a,remove:{ [id = a.id] in s.form.tasks.removeAll { $0.id == id } })
             }
             Text("Sintesi dei risultati").font(.headline)
-            AgentEditor(agent:$s.summary)
+            AgentEditor(s:s,agent:$s.summary)
             Text("Correzioni e verifica").font(.headline)
             if s.availableWriters.isEmpty {
                 Label("Per attivare l’esecutore scegli Plugin nelle Impostazioni.",systemImage:"info.circle").foregroundStyle(.secondary)
-            } else { AgentEditor(agent:$s.executor,choices:s.availableWriters) }
+            } else { AgentEditor(s:s,agent:$s.executor,choices:s.availableWriters) }
             if s.executor.enabled {
                 Label(s.preauthorized ? "L’avvio autorizza l’esecutore a modificare i file locali." : "Solo l’esecutore può modificare i file, dopo la tua conferma. Scegli Codex o Claude Code.",systemImage:"pencil").foregroundStyle(.orange)
             }
-            AgentEditor(agent:$s.verifier)
+            AgentEditor(s:s,agent:$s.verifier)
             Divider()
             HStack {
                 Stepper("In parallelo  \(s.form.concurrency)",value:$s.form.concurrency,in:1...16)
@@ -560,6 +570,9 @@ struct Panel: View {
                         Text(agent.engine.title + (agent.model.isEmpty ? "" : " · " + agent.model)).foregroundStyle(.secondary)
                         Spacer()
                         Text(event.state == "waiting" && !s.busy ? "Non avviato" : titles[event.state] ?? event.state)
+                    }
+                    if event.state == "failed" && !s.busy {
+                        AccessIndicator(s:s,engine:agent.engine)
                     }
                     if let usage = s.consumption[i], !s.busy || s.form.report || s.phase == "approval" {
                         Text(usage.summary).font(.callout).monospacedDigit().foregroundStyle(.secondary)
@@ -635,6 +648,12 @@ struct Panel: View {
                 }.padding(12).background(.regularMaterial)
             }
         }
+        .task(id:s.phase.isEmpty ? Set(s.plan.map(\.engine)) : []) {
+            if s.phase.isEmpty { await s.preflight(s.plan) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
+            if !s.busy { s.objectWillChange.send() }
+        }
         .sheet(isPresented:$s.showFollowUp) { FollowUpSheet(s:s) }
         .sheet(item:$s.issuesProject) { item in IssuesPanel(s:s,item:item) }
         .sheet(item:$s.edit) { item in ProjectEditor(s:s,item:item) }
@@ -648,7 +667,12 @@ struct Panel: View {
                 if s.phase.isEmpty {
                     Text(!s.ready ? "Verifica obiettivo, incarichi e modelli." : s.executor.enabled ? (s.preauthorized ? "Correzioni locali autorizzate all’avvio" : "Conferma prima delle modifiche") : "Solo lettura").foregroundStyle(.secondary)
                     Spacer()
-                    Button("Avvia workflow", systemImage:"play.fill") { s.confirm = true }.disabled(!s.ready || s.configuring).buttonStyle(.borderedProminent)
+                    Button("Avvia workflow", systemImage:"play.fill") {
+                        Task {
+                            await s.preflight(s.plan)
+                            if s.ready && s.phase.isEmpty { s.confirm = true }
+                        }
+                    }.disabled(!s.ready || s.configuring).buttonStyle(.borderedProminent)
                 } else if s.phase == "approval" {
                     VStack(alignment:.leading) {
                         Text("Autorizzi le modifiche con " + (s.writer?.engine.title ?? "l’esecutore") + "?").bold()
@@ -671,6 +695,7 @@ struct Panel: View {
                     }
                     if s.retryable {
                         Button("Riprova incarichi falliti") { s.command("retry") }.buttonStyle(.borderedProminent)
+                            .disabled(s.configuring || s.rows.indices.contains { s.rows[$0].state != "completed" && s.status(s.plan[$0].engine).blocked })
                     }
                 }
             }.padding(.horizontal,18).padding(.vertical,12).actionSurface().padding(.horizontal,18).padding(.bottom,12)

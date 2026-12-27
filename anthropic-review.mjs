@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
-import { execFile } from "node:child_process";
+import { createInterface } from "node:readline";
+import { spawn, execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -89,10 +90,44 @@ async function reviewTool(cwd, git, name, input) {
 
 // The local macOS helper reads the selected credential and sends only to the selected provider.
 // Never export the key into the MCP process or pass review data in argv.
-async function keychainMessages(body, signal, openAI) {
+function bundledHelper() {
   const bundled = fileURLToPath(new URL("./bin/AnthropicKeychain", import.meta.url));
   const localBuild = fileURLToPath(new URL("./desktop/Extensible Workflows.app/Contents/Resources/marketplace/plugins/workflow/bin/AnthropicKeychain", import.meta.url));
-  const helper = [bundled, localBuild].find(existsSync) ?? resolve(homedir(), "Library/Application Support/Codex/ExtensibleWorkflows/AnthropicKeychain");
+  return [bundled, localBuild].find(existsSync);
+}
+
+// One private pipe per Anthropic agent. Only the native helper sees the key.
+function agentSession(helper,signal) {
+  const child = spawn(helper,["--messages-session"],{
+    cwd:homedir(),env:{HOME:homedir()},stdio:["pipe","pipe","ignore"],signal,
+  });
+  const closed = new Promise(resolve=>{
+    child.once("error",()=>resolve(-1));
+    child.once("close",resolve);
+  });
+  child.stdin.on("error",()=>{}); // stdout EOF carries the helper's exit status
+  const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
+  return {
+    async request(body) {
+      signal.throwIfAborted();
+      child.stdin.write(body+"\n");
+      const {value,done}=await lines.next();
+      if(done) {
+        const code=await closed;
+        signal.throwIfAborted();
+        if(code===3) throw new Error("Configure the Anthropic key in Extensible Workflows or set ANTHROPIC_API_KEY.");
+        throw Object.assign(new Error("API helper request failed."),{retryable:code===4});
+      }
+      if(!/^[2-5]\d\d /.test(value)) throw new Error("Invalid API helper response.");
+      const status=Number(value.slice(0,3));
+      return new Response(status===200 ? Buffer.from(value.slice(4),"base64") : null,{status});
+    },
+    close() { child.stdin.end(); child.kill(); },
+  };
+}
+
+async function keychainMessages(body, signal, openAI) {
+  const helper = bundledHelper() ?? resolve(homedir(), "Library/Application Support/Codex/ExtensibleWorkflows/AnthropicKeychain");
   return new Promise((accept, reject) => {
     const child = execFile(helper, [openAI ? "--responses" : "--messages"], {
       cwd: homedir(), env: { HOME: homedir() }, signal, maxBuffer: 8 * 1024 * 1024,
@@ -134,6 +169,14 @@ export async function reviewWithClaude(prompt, { model, cwd, outputSchema, signa
     if (error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new Error("API review requires a readable Git checkout.");
     return "Too many changes to list. Focus on the paths in the review request.";
   });
+  const helper = !openAI && !key && bundledHelper();
+  const session = helper ? agentSession(helper,signal) : null;
+  try {
+    return await reviewRounds({prompt,model,outputSchema,signal,openAI,onResponse,key,cwd,git,status,session});
+  } finally { session?.close(); }
+}
+
+async function reviewRounds({prompt,model,outputSchema,signal,openAI,onResponse,key,cwd,git,status,session}) {
   const messages = [{ role: "user", content: `${prompt}\n\nGit status for the current review checkout:\n${status || "(clean)"}` }];
   const finalRound = openAI ? MAX_TOOL_ROUNDS : MAX_TOOL_ROUNDS + 1;
   for (let round = 0; round <= finalRound; round += 1) {
@@ -160,7 +203,7 @@ export async function reviewWithClaude(prompt, { model, cwd, outputSchema, signa
         method: "POST",
         headers: { "content-type": "application/json", "anthropic-version": "2023-06-01", "x-api-key": key },
         redirect: "error", signal, body,
-      }) : await keychainMessages(body, signal, openAI);
+      }) : session ? await session.request(body) : await keychainMessages(body, signal, openAI);
     } catch (error) {
       if (signal.aborted) throw signal.reason;
       if (!key) throw error;

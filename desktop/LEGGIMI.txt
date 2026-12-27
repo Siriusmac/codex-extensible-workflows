@@ -1,4 +1,4 @@
-Extensible Workflows 0.9.6 • Anteprima locale per macOS 15+, solo Apple Silicon
+Extensible Workflows 0.9.7 • Anteprima locale per macOS 15+, solo Apple Silicon
 
 1. Servono Git e Node.js 22.19 o successivo. È supportato il runtime di ChatGPT.
    Per usare gli agenti CLI, installa Codex o Claude Code e accedi dal client
@@ -25,6 +25,16 @@ Extensible Workflows 0.9.6 • Anteprima locale per macOS 15+, solo Apple Silico
    Lascia vuoto il campo per usare una chiave già presente nello stesso archivio.
    OPENAI_API_KEY e ANTHROPIC_API_KEY hanno la precedenza per le
    relative API. macOS può chiedere di autorizzare il nuovo helper.
+
+   Ogni agente attivo mostra lo stato sotto il modello. Il verde indica un
+   accesso verificato, l’arancione una verifica mancante o un limite temporaneo,
+   il rosso un requisito mancante. Accedi apre il login ufficiale in Terminale.
+   Dopo il login scegli Verifica. Installa CLI apre la guida ufficiale.
+   Verifica controlla manualmente Claude Code o l’elenco modelli API.
+   Il controllo preliminare non interroga il Portachiavi per Claude.
+   Claude Code può richiederlo durante il lavoro o la verifica manuale.
+   Con l’API Anthropic, l’helper incluso legge la chiave una volta per incarico.
+   Agenti paralleli e nuovi tentativi sono incarichi separati.
 
 4. Aggiungi una cartella locale con + o ⌘O. Puoi confermare o modificare
    l’indirizzo GitHub senza cambiare il remote Git. Il menu contestuale
@@ -70,9 +80,9 @@ Extensible Workflows 0.9.6 • Anteprima locale per macOS 15+, solo Apple Silico
    apri una nuova sessione del client. Se il ripristino fallisce usa Mostra backup.
    Verifica aggiornamenti… controlla anche le release pubbliche su GitHub.
    L’installazione richiede conferma e una release immutabile con digest valido.
-   Per aggiornare dalla 0.9.5 completa le azioni sui risultati e salva le
+   Per aggiornare dalla 0.9.6 completa le azioni sui risultati e salva le
    bozze, poi scegli Verifica ora e Aggiorna e riavvia… Controlla che la
-   versione dell’app e dei plugin attivi sia 0.9.6.
+   versione dell’app e dei plugin attivi sia 0.9.7.
 
 Prima di disinstallare elimina eventuali file locali da Configura.
 Per disinstallare rimuovi i plugin codex-extensible-workflows@workflow-desktop

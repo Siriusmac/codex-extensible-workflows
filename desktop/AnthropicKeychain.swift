@@ -35,10 +35,13 @@ func keychainData() -> Data? {
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
   func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }
-func send(_ body: Data) -> Never {
+// Keep a credential inside this short-lived process for one agent only.
+var sessionKey: String?
+func send(_ body: Data, stream: Bool = false) {
   guard let payload = try? JSONSerialization.jsonObject(with: body) as? [String:Any],
         let model = payload["model"] as? String, !model.isEmpty, (openAI ? payload["input"] is [Any] : model.hasPrefix("claude-") && payload["messages"] is [Any]) else {exit(2)}
-  guard let data = readKey(), let key = String(data:data,encoding:.utf8), !key.isEmpty else {exit(3)}
+  if sessionKey == nil { sessionKey = readKey().flatMap { String(data:$0,encoding:.utf8) } }
+  guard let key = sessionKey, !key.isEmpty else {exit(3)}
   var request = URLRequest(url:URL(string:openAI ? "https://api.openai.com/v1/responses" : "https://api.anthropic.com/v1/messages")!)
   request.httpMethod = "POST"
   request.httpBody = body
@@ -51,13 +54,20 @@ func send(_ body: Data) -> Never {
   let config = URLSessionConfiguration.ephemeral
   config.timeoutIntervalForRequest = 300
   let session = URLSession(configuration:config, delegate:NoRedirect(), delegateQueue:nil)
+  let done = DispatchSemaphore(value:0)
   session.dataTask(with:request) { data,response,error in
     guard error == nil, let http = response as? HTTPURLResponse else {exit(4)}
-    FileHandle.standardOutput.write(Data("\(http.statusCode)\n".utf8))
-    if http.statusCode == 200, let data { FileHandle.standardOutput.write(data) }
-    exit(0)
+    let body = http.statusCode == 200 ? (data ?? Data()) : Data()
+    guard body.count <= 8 * 1024 * 1024 else {exit(2)}
+    if stream {
+      FileHandle.standardOutput.write(Data("\(http.statusCode) \(body.base64EncodedString())\n".utf8))
+    } else {
+      FileHandle.standardOutput.write(Data("\(http.statusCode)\n".utf8) + body)
+    }
+    done.signal()
   }.resume()
-  dispatchMain()
+  done.wait()
+  session.finishTasksAndInvalidate()
 }
 func probe() -> Never {
   let variable = openAI ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY"
@@ -82,7 +92,12 @@ if CommandLine.arguments.count == 2 {
   switch CommandLine.arguments[1] {
   case "--probe-openai", "--probe-anthropic": probe()
   case "--openai": break
-  case "--messages", "--responses": send(FileHandle.standardInput.readDataToEndOfFile())
+  case "--messages-session":
+    while let line = readLine() { send(Data(line.utf8),stream:true) }
+    exit(0)
+  case "--messages", "--responses":
+    send(FileHandle.standardInput.readDataToEndOfFile())
+    exit(0)
   case "--profile", "--openai-profile":
     // Never query Keychain just to open Settings.
     print(profiles[active] + (local ? (file.read() == nil ? " · File non disponibile" : " · File locale") : " · Portachiavi"))

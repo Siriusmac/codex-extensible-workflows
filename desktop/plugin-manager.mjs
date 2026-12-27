@@ -48,10 +48,45 @@ export async function manage(provider, binary, action, resources=source) {
   const env = {...process.env};
   for (const key of ["OPENAI_API_KEY","ANTHROPIC_API_KEY","CODEX_API_KEY","ANTHROPIC_AUTH_TOKEN"]) delete env[key];
   const run = async (...args) => {
-    const child = exec(binary,args,{cwd:home,env,timeout:args.includes("auth") || args.includes("list") || args.includes("--version") ? 5000 : 30000,killSignal:"SIGKILL",maxBuffer:8*1024*1024});
+    const child = exec(binary,args,{cwd:home,env,timeout:args.includes("login") || args.includes("list") || args.includes("--version") ? 5000 : 30000,killSignal:"SIGKILL",maxBuffer:8*1024*1024});
     child.child.stdin.end();
     return (await child).stdout;
   };
+  delete env.CLAUDECODE;
+  if (action==="access") {
+    if (codex) {
+      try { await run("login","status"); return {access:"ok"}; }
+      catch (error) {
+        const denied = /not logged in|please (?:run .{0,10})?log in|not authenticated/i.test([error.stdout,error.stderr].join(" "));
+        return {access:denied ? "login" : "unknown"};
+      }
+    }
+    const version = (await run("--version")).match(/\d+\.\d+\.\d+/)?.[0];
+    if (compare(version,"2.1.248")===-1) return {access:"upgrade"};
+    const raw = await run("auth","status","--json").catch(error=>error.stdout);
+    try {
+      const {loggedIn} = JSON.parse(raw);
+      return {access:loggedIn===true ? "ok" : loggedIn===false ? "login" : "unknown"};
+    } catch { return {access:"unknown"}; }
+  }
+  // At launch never start Claude merely to discover plugins or login state.
+  // Only an opted-in, pending upgrade needs the authoritative CLI inventory.
+  if (!codex && ["passive","passive-auto"].includes(action)) {
+    const readOptional = async file => json(file).catch(error=>{
+      if (error.code==="ENOENT") return {};
+      throw error;
+    });
+    const data = await readOptional(join(config,"plugins","installed_plugins.json"));
+    const settings = await readOptional(join(config,"settings.json"));
+    const rows = Object.entries(data.plugins ?? {}).flatMap(([key,entries])=>
+      (Array.isArray(entries)?entries:[entries]).map(row=>({...row,id:key,enabled:settings.enabledPlugins?.[key]===true})));
+    const local = inventory(rows,id);
+    if (action==="passive" || !local.current?.active || compare(available,local.current.version)!==1) {
+      return {cli:"rilevata",available,installed:local.current?.version ?? null,active:local.current?.active ?? false,
+        outdated:compare(available,local.current?.version)===1,duplicates:local.others.map(row=>row.id+" · "+row.scope)};
+    }
+    action="auto";
+  }
   const cli = (await run("--version")).trim().match(/\d+\.\d+\.\d+/)?.[0] ?? "rilevata";
   // Limit Codex to marketplaces that actually contain Workflow. A global list
   // can wait for remote catalogues unrelated to this application.
@@ -69,20 +104,11 @@ export async function manage(provider, binary, action, resources=source) {
     }));
     return inventory(results.flat(),id);
   }
-  let loggedIn;
-  if (!codex) {
-    delete env.CLAUDECODE;
-    const raw = await run("auth","status","--json").catch(error => error.stdout);
-    try {
-      const status = JSON.parse(raw);
-      if (typeof status.loggedIn === "boolean") loggedIn = status.loggedIn;
-    } catch { /* Older clients may not expose login status. */ }
-  }
   const old = await read();
   const prior = old.current;
   const diff = compare(available,prior?.version);
   function report({current,others},message) {
-    return {cli,loggedIn,available,installed:current?.version ?? null,active:current?.active ?? false,
+    return {cli,available,installed:current?.version ?? null,active:current?.active ?? false,
       outdated:compare(available,current?.version)===1,
       duplicates:others.map(p=>p.id+" · "+p.version+" · "+p.scope+(p.active?" · attivo":" · disattivato")),
       message};

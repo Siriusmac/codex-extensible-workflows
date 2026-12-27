@@ -2,20 +2,31 @@
 
 ## Current checkpoint · 2026-12-27
 
-Release target **0.9.6** (build 17, macOS 15+, Apple silicon).
-The previous release was 0.9.5. This build adds project-scoped
-GitHub CLI issue actions, optional origin-bound editor approval, pending
-review recovery and renamed settings. Recovery rebuilds a guided run from
-text reports only. Keep the worktree in existing-only mode and never replay
-project scripts. Check issue creation and closure with a disposable repository
-during live validation. All 45 automated tests passed with simulated agents
-and offline issue commands. The three README images use the SwiftUI views
-with sample data. Keep real project and account details out of screenshots.
-The updater expects an immutable release tagged v0.9.6 with the exact ZIP
-name below and a GitHub asset digest. Check Settings → Aggiornamento after
-the restart. Provider settings moved to Modelli.
+Release target **0.9.7** (build 18, macOS 15+, Apple silicon).
+Both embedded plugins use 0.9.7. Publish the exact installer ZIP below as
+an immutable, stable GitHub release tagged v0.9.7. From 0.9.6 use
+**Impostazioni → Aggiornamento → Verifica ora → Aggiorna e riavvia…**.
 
-### Previous public build
+- `desktop/Preflight.swift` shares provider status across active assignments,
+  follow-ups and retries. Unknown access is advisory. Explicit failures block
+  launch until the user signs in, reconfigures or checks again.
+- Codex checks local login status. Keep Claude auth and API probes explicit.
+  Passive Claude inventory reads local plugin metadata. An opted-in pending
+  upgrade may invoke the CLI. Claude Code manages its own Keychain access.
+- The bundled Anthropic helper reads the selected credential once per agent
+  attempt. Keep the key inside the helper and close the pipe after the review.
+  Concurrent agents and retries use independent helpers.
+- `test/preflight.test.mjs` uses simulated CLIs and a native helper compiled
+  with synthetic credentials and a mock URL protocol. No real login or
+  live API request was used for these tests.
+
+### Previous builds
+
+Version 0.9.6 introduced GitHub issue actions, origin-bound edit approval
+and pending reviews. Only import text reports when reopening a review.
+Keep worktrees in existing-only mode. Test live issue creation and closure
+in a disposable repository. Use sample data for screenshots.
+
 [v0.9.5](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.5)
 includes the changes from the local 0.9.4 build. The previous public
 release was v0.9.3. Both bundled plugins use version 0.9.5.
@@ -54,7 +65,7 @@ and has no Apple notarization.
   successful review. When none succeeded, it marks the latest failed or
   stopped attempt. This fallback was verified in the native window.
 - The local package passed isolated installation, signature and architecture
-  checks. Both embedded MCP servers advertised eight tools at 0.9.6.
+  checks. Both embedded MCP servers advertised eight tools at 0.9.7.
 
 ### Next checks
 
@@ -62,7 +73,7 @@ and has no Apple notarization.
    access only. Use a small authorized review to validate actual output,
    metering and the absence of Keychain prompts in local file mode.
 2. Test Claude Code separately with a signed-in CLI supporting `--restricted`.
-3. Test the upgrade from an installed 0.9.5. Check that the backup remains
+3. Test the upgrade from an installed 0.9.6. Check that the backup remains
    available and that both active plugins match the new app version.
    A development checkout can report a different marketplace origin.
    Retest from the installed app before changing marketplace configuration.
@@ -112,12 +123,12 @@ The status bar counts settled tasks. Detailed reports are opt-in. The
 
 ## Validation checkpoint
 
-- All 41 tests passed on macOS with Node.js 26.15.1. Coverage includes
+- All 49 tests passed on macOS with Node.js 26.15.1. Coverage includes
   local key file permissions and isolation, review history, metering,
   retry accounting, empty Anthropic turns and mocked CLI and API responses.
   The desktop bridge tests cover queue order, model selection, write scope,
   synthesis and cancellation.
-- Seven follow-up tests in `test/continuation.test.mjs` use simulated
+- Eleven follow-up tests in `test/continuation.test.mjs` use simulated
   agents. They check the original worktree, sequential and combined stages,
   verification before and after edits, declining changes and retrying a
   failed check without invoking the writer again.
@@ -254,7 +265,7 @@ Anthropic key.
 ## Installation and pickup
 
 Use Node.js 22.19+, Git and Xcode on macOS. Both CLIs are optional.
-Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.6-arm64.zip`
+Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.7-arm64.zip`
 and run `Installa.command`. The app lives in `~/Applications/Extensible Workflows.app`.
 Its embedded marketplace is `workflow-desktop`. Disable any duplicate
 development installation and start a fresh task. Configure the toolbar
