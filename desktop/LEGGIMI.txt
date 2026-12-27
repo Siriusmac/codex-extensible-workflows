@@ -1,4 +1,4 @@
-Extensible Workflows 0.9.3 • Anteprima locale per macOS 15+, solo Apple Silicon
+Extensible Workflows 0.9.5 • Anteprima locale per macOS 15+, solo Apple Silicon
 
 1. Servono Git e Node.js 22.19 o successivo. È supportato il runtime di ChatGPT.
    Per usare gli agenti CLI, installa Codex o Claude Code e accedi dal client
@@ -18,7 +18,9 @@ Extensible Workflows 0.9.3 • Anteprima locale per macOS 15+, solo Apple Silico
    finestra Impostazioni. Passare alle API conserva i plugin installati.
    In Configura scegli Portachiavi o File locale per ciascun fornitore.
    Il file è in chiaro e altre app del tuo utente possono leggerlo.
-   Reinserisci la chiave per cambiare archivio. La copia precedente rimane.
+   Per copiare la chiave esistente scegli Copia dal Portachiavi al file locale,
+   lascia il campo vuoto e conferma con Copia e attiva. La copia nel Portachiavi
+   rimane. Per evitare il Portachiavi scegli File locale e incolla la chiave completa.
    Puoi eliminare il file da Configura. La scelta vale per tutti i progetti.
    Lascia vuoto il campo per usare una chiave già presente nello stesso archivio.
    OPENAI_API_KEY e ANTHROPIC_API_KEY hanno la precedenza per le
@@ -40,6 +42,11 @@ Extensible Workflows 0.9.3 • Anteprima locale per macOS 15+, solo Apple Silico
    Il worktree separato parte da HEAD ed esclude le modifiche locali.
    Mantieni aperta la finestra. Per ripetere solo i passaggi falliti usa
    Riprova incarichi falliti. Controlla il diff se un esecutore si è interrotto.
+   Al termine scegli Correzioni e verifica… per aggiungere le fasi mancanti
+   senza ripetere l’analisi. Se le correzioni sono già state applicate scegli
+   Verifica… e scegli il modello. Indica quali punti affrontare nella
+   mansione. Conferma la cartella prima della scrittura. La prosecuzione è
+   disponibile finché resti nella schermata dei risultati.
    Il riepilogo mostra i token per agente e per sessione, inclusi i nuovi
    tentativi. Con il resoconto in diretta puoi seguire i consumi durante
    il lavoro. La stima in dollari può differire dagli addebiti effettivi,
@@ -53,7 +60,9 @@ Extensible Workflows 0.9.3 • Anteprima locale per macOS 15+, solo Apple Silico
    apri una nuova sessione del client. Se il ripristino fallisce usa Mostra backup.
    Verifica aggiornamenti… controlla anche le release pubbliche su GitHub.
    L’installazione richiede conferma e una release immutabile con digest valido.
-   Salva le bozze prima di riavviare.
+   Per aggiornare dalla 0.9.3 completa le azioni sui risultati e salva le
+   bozze, poi scegli Verifica ora e Aggiorna e riavvia… Controlla che la
+   versione dell’app e dei plugin attivi sia 0.9.5.
 
 Prima di disinstallare elimina eventuali file locali da Configura.
 Per disinstallare rimuovi i plugin codex-extensible-workflows@workflow-desktop

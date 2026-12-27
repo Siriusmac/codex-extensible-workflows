@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { runGuidedWorkflow, retryWorkflow } from "../server.mjs";
+import { runGuidedWorkflow, retryWorkflow, continueGuidedWorkflow } from "../server.mjs";
 
 // A private pipe per window. Never accept scripts or retry paths from the project.
 const controller = new AbortController();
@@ -13,7 +13,8 @@ process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
 process.stdout.on("error", stop);
 input.on("close", stop);
-let form, approve, failed, busy = false;
+let form, approve, failed, completed, busy = false;
+const extra = [];
 
 // One bridge per review, including retries. Replayed results never emit usage.
 const meters = new Map();
@@ -40,7 +41,9 @@ function codexHint() {
   } catch { return undefined; }
 }
 
-async function execute(snapshot) {
+async function execute(snapshot, additions) {
+  const previous = completed;
+  completed = null;
   busy = true;
   failed = null;
   try {
@@ -51,9 +54,22 @@ async function execute(snapshot) {
     const synthesis = form.summary ? task(form.summary, -1) : false;
     const executor = form.executor && task(form.executor, -2);
     const verifier = form.verifier && task(form.verifier, -3);
-    const plan = [...tasks,synthesis,executor,verifier].filter(Boolean);
+    if (additions) {
+      for (const stage of ["executor","verifier"]) {
+        const a = additions[stage];
+        if (a) {
+          additions[stage] = task(a,-1);
+          extra.push({...additions[stage], stage});
+        }
+      }
+    }
+    const plan = [...tasks,synthesis,executor,verifier,...extra].filter(Boolean);
+    const hasWriter = !!executor || extra.some(a=>a.stage==="executor");
+    const hasVerifier = extra.length ? extra.at(-1).stage==="verifier" : !!verifier;
+    const keep = form.allowFollowUp === true && (!hasWriter || !hasVerifier);
     const indexOf = key => key.startsWith("agent/") ? tasks.length + Number(key.slice(6)) - 1
       : tasks.findIndex(t => key === "parallel/guided/" + t.id + "/agent/1");
+    const started = new Set();
     const lifecycle = {
       codexHint: codexHint(),
       onUsage(key, delta) {
@@ -63,9 +79,10 @@ async function execute(snapshot) {
       signal: controller.signal,
       failedSnapshot: snapshot,
       onFailure(state) { failed = state; },
+      onCompleted: keep ? state => { completed = state; } : undefined,
       onStarted: info => send({ state:"running", directory:info.runDirectory }),
       beforeWrite(key, cwd) {
-        if (!executor) throw new Error("Nessun esecutore autorizzato");
+        if (!hasWriter) throw new Error("Nessun esecutore autorizzato");
         send({ state:"approval", text:cwd });
         return new Promise((resolve, reject) => {
           const abort = () => reject(controller.signal.reason);
@@ -79,23 +96,25 @@ async function execute(snapshot) {
       },
       onAgent(key, state, value) {
         const index = indexOf(key);
-        if (plan[index] && ["failed","stopped"].includes(state)) record(index,null);
+        if (state === "running") started.add(index);
+        if (started.has(index) && ["failed","stopped"].includes(state)) record(index,null);
         if (index >= 0) send({ index, state, text: value === undefined ? undefined : String(value) });
       },
     };
-    const run = snapshot ? await retryWorkflow({cwd:process.cwd(),runId:snapshot.id}, lifecycle)
+    const run = additions ? await continueGuidedWorkflow(previous, additions, lifecycle)
+      : snapshot ? await retryWorkflow({cwd:process.cwd(),runId:snapshot.id}, lifecycle)
       : await runGuidedWorkflow({
           cwd:process.cwd(), name:form.name, goal:form.goal, tasks, synthesis, executor, verifier,
           progressUpdates:form.report === true, concurrency:form.concurrency,
           sandbox:"read-only", approvalPolicy:"never", worktree:form.worktree === true,
         }, false, lifecycle);
-    send({ state:run.state, directory:run.runDirectory, worktree:run.worktreeDirectory });
+    send({ state:run.state, followUp:!!completed, directory:run.runDirectory, worktree:run.worktreeDirectory });
   } catch (error) {
     send({state:controller.signal.aborted ? "stopped" : "failed", text:error.message,
       directory:error.runDirectory, worktree:failed?.worktreeDirectory, retryable:!!failed});
   } finally {
     busy = false;
-    if (!failed || controller.signal.aborted) {
+    if ((!failed && !completed) || controller.signal.aborted) {
       input.close();
       process.stdin.destroy();
     }
@@ -108,4 +127,9 @@ input.on("line", line => {
   } else if (line === "stop") stop();
   else if (line === "approve") approve?.();
   else if (line === "retry" && !busy && failed) void execute(failed);
+  else if (!busy && completed) {
+    let request;
+    try { request = JSON.parse(line); } catch { return; }
+    if (request?.action === "continue") void execute(null, {executor:request.executor, verifier:request.verifier});
+  }
 });

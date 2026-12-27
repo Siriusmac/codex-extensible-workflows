@@ -4,7 +4,18 @@ This changelog covers the independent Codex adaptation. The original project
 has its own release history at
 https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md.
 
-## Unreleased · 0.9.3 (build 14)
+## [0.9.5](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.5) - 2026-12-27
+
+- Offer missing editing and verification steps after a successful desktop review.
+- Keep prior results, worktree and usage totals. Require approval before the editor starts.
+- Retry a failed verification without repeating completed edits. Closing the results screen ends the follow-up session.
+
+### Included from the 0.9.4 local build
+
+- Copy the selected Keychain profile to local storage with confirmation and verify it before activation.
+- Accept quoted keys, environment assignments and common API headers. Explain incomplete or mismatched keys.
+
+## [0.9.3](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.3) - 2026-12-26
 
 - Offer local API key files independently for Anthropic and OpenAI and skip background Claude CLI checks in API mode.
 - Request one additional metered summary with tools disabled after an empty Anthropic end turn.

@@ -1,13 +1,27 @@
 # Extensible Workflows handoff
 
-## Current checkpoint · 2026-12-26
+## Current checkpoint · 2026-12-27
 
-The source tree targets **0.9.3** (build 14, macOS 15+, Apple silicon).
-The most recent published build is [v0.9.1](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.1).
-It successfully upgraded an installed 0.9.0, preserved a backup, restarted
+The source tree targets **0.9.5** (build 16, macOS 15+, Apple silicon).
+[v0.9.5](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.5)
+includes the changes from the local 0.9.4 build. The previous public
+release was v0.9.3. Both bundled plugins use version 0.9.5.
+
+The 0.9.5 desktop bridge retains a successful guided snapshot in memory
+until the results screen closes. Follow-up runs link to the previous run,
+reuse completed operation keys and retain the worktree. A prior verifier
+keeps its position as precheck if editing is added later. Never accept
+a snapshot, script or write approval from project files. Test the sheet
+with two reviewers and approve or decline edits in an isolated checkout.
+
+The 0.9.4 helper supports explicit, confirmed Keychain-to-file copying.
+Tests use a synthetic key source. Verify the macOS authorization prompt
+with a disposable profile during live testing.
+
+Version 0.9.1 successfully upgraded an installed 0.9.0, preserved a backup, restarted
 and synchronized the active Codex plugin. The intermediate 0.9.2 build
-introduced metering and Claude Code diagnostics. Neither local build has
-a public release. The app is ad-hoc signed and has no Apple notarization.
+introduced metering and Claude Code diagnostics. The app is ad-hoc signed
+and has no Apple notarization.
 
 ### Changes and validation
 
@@ -27,7 +41,7 @@ a public release. The app is ad-hoc signed and has no Apple notarization.
   successful review. When none succeeded, it marks the latest failed or
   stopped attempt. This fallback was verified in the native window.
 - The local package passed isolated installation, signature and architecture
-  checks. Both embedded MCP servers advertised eight tools at 0.9.3.
+  checks. Both embedded MCP servers advertised eight tools at 0.9.5.
 
 ### Next checks
 
@@ -35,10 +49,10 @@ a public release. The app is ad-hoc signed and has no Apple notarization.
    access only. Use a small authorized review to validate actual output,
    metering and the absence of Keychain prompts in local file mode.
 2. Test Claude Code separately with a signed-in CLI supporting `--restricted`.
-3. If publication is requested, rebuild the ZIP from the final source,
-   verify its SHA-256 and attach it before publishing an immutable release.
-   Keep generated packages out of Git. Follow the README upgrade procedure
-   from the previous installed version.
+3. Test the upgrade from an installed 0.9.3. Check that the backup remains
+   available and that both active plugins match the new app version.
+   A development checkout can report a different marketplace origin.
+   Retest from the installed app before changing marketplace configuration.
 
 ## Architecture and compatibility
 
@@ -83,11 +97,15 @@ The status bar counts settled tasks. Detailed reports are opt-in. The
 
 ## Validation checkpoint
 
-- All 34 tests passed on macOS with Node.js 26.15.1. Coverage includes
+- All 41 tests passed on macOS with Node.js 26.15.1. Coverage includes
   local key file permissions and isolation, review history, metering,
   retry accounting, empty Anthropic turns and mocked CLI and API responses.
   The desktop bridge tests cover queue order, model selection, write scope,
   synthesis and cancellation.
+- Seven follow-up tests in `test/continuation.test.mjs` use simulated
+  agents. They check the original worktree, sequential and combined stages,
+  verification before and after edits, declining changes and retrying a
+  failed check without invoking the writer again.
 - In 0.6.2 a read-only run on an isolated project snapshot completed through both
   MCP and the native UI. The UI showed two concurrent Codex agents and one
   final synthesis. All seven targeted project tests passed. Remote storage
@@ -221,7 +239,7 @@ Anthropic key.
 ## Installation and pickup
 
 Use Node.js 22.19+, Git and Xcode on macOS. Both CLIs are optional.
-Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.3-arm64.zip`
+Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.5-arm64.zip`
 and run `Installa.command`. The app lives in `~/Applications/Extensible Workflows.app`.
 Its embedded marketplace is `workflow-desktop`. Disable any duplicate
 development installation and start a fresh task. Configure the toolbar

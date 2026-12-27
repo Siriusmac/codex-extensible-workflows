@@ -13,14 +13,14 @@ This is an independent MIT-licensed adaptation of Andrea "vekexasia" Baccega’s
 The [upstream comparison](#upstream-relationship) and [NOTICE](NOTICE.md)
 describe which concepts came from Pi and how the Codex runtime differs.
 
-## Download 0.9.1
+## Download 0.9.5
 
-The published installer is **0.9.1**. The [0.9.3 source build](#local-build-093)
-includes review dates, optional local credentials and usage estimates.
-[Build it locally](#development-and-validation) to try these features.
+Start with a read-only review and decide what to fix after reading the
+results. Version 0.9.5 can reuse those results for edits and verification.
+It also adds an optional, confirmed copy from Keychain to local storage.
 
-[Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.1/Extensible-Workflows-0.9.1-arm64.zip)
-or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.1).
+[Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.5/Extensible-Workflows-0.9.5-arm64.zip)
+or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.5).
 Choose the installer ZIP in **Assets**. GitHub’s source archives contain the code
 and build scripts. The app is ad-hoc signed and has not been notarized by Apple.
 
@@ -36,11 +36,11 @@ to see it at full size.
 
 ## Install the app and select providers
 
-Version 0.9.1 targets macOS 15 or later on Apple silicon.
+Version 0.9.5 targets macOS 15 or later on Apple silicon.
 Install Git and Node.js 22.19+. Sign in to the official CLIs you want to use.
 The installer also checks for the Node runtime bundled with ChatGPT.
 
-1. Extract the entire `Extensible-Workflows-0.9.1-arm64.zip` archive. If you have the
+1. Extract the entire `Extensible-Workflows-0.9.5-arm64.zip` archive. If you have the
    source checkout, [build the ZIP locally](#development-and-validation).
 2. Quit Workflow and open `Installa.command` alongside `Extensible Workflows.app`.
    It backs up the old app and preserves legacy launcher paths on upgrade.
@@ -64,7 +64,7 @@ The installer also checks for the Node runtime bundled with ChatGPT.
 Open **Extensible Workflows → Verifica aggiornamenti…** or **Impostazioni →
 Aggiornamenti e diagnostica**. Startup scans read the CLI inventories for
 the current user. Codex checks the bundled marketplace and other configured
-Workflow sources. Claude Code reports the scopes visible from the home directory.
+Workflow sources. In plugin mode, Claude Code reports the scopes visible from the home directory.
 The panel compares installed and bundled versions and flags duplicate copies.
 Manual API checks request only the provider model list. They do not run inference.
 
@@ -76,35 +76,37 @@ On failure it attempts recovery and verifies the active version. A failed
 verification shows the backup location. Start a new client session after changes.
 
 App updates require confirmation. Publish a stable **immutable** GitHub release
-in this repository using a tag like `v0.9.1` and the unmodified package named
-`Extensible-Workflows-0.9.1-arm64.zip` with the matching version. The updater
+in this repository using a tag like `v0.9.5` and the unmodified package named
+`Extensible-Workflows-0.9.5-arm64.zip` with the matching version. The updater
 requires the GitHub SHA-256 digest, expected path, bundle identifier, arm64
 executable and valid signature. It trusts the public GitHub repository and
 HTTPS. Ad-hoc signing does not verify publisher identity. A private or missing
 release cannot be installed automatically. The app preserves a local backup
 before replacing the copy in the user's Applications folder.
 
-### Testing updates from 0.9.0
+### Upgrade to 0.9.5
 
-In 0.9.0, enable both startup options in **Aggiornamenti e diagnostica**.
-Save any drafts and reopen the app. When GitHub lists 0.9.1 as latest,
-confirm **Aggiorna e riavvia…** in Settings. After restart, check for
-**App aggiornata · 0.9.1** and matching installed and bundled versions
-for each active plugin from the bundled marketplace. Start a fresh client
-session to load the updated plugin. Versions before 0.9.0 require manual
-installation.
+Finish any follow-up steps and save drafts before restarting. In 0.9.0
+or later, open **Aggiornamenti e diagnostica**, choose **Verifica ora**,
+then confirm **Aggiorna e riavvia…**. Earlier versions need the installer.
+After restart, verify the app version and check each active bundled plugin.
+If automatic plugin updates are off, choose **Aggiorna plugin** and open
+a fresh client session.
 
-## Local build 0.9.3
+## Profiles and project history
 
 The sidebar shows the last completed guided review for each project. When
 there is no completed review, an icon marks the latest failed or interrupted
 attempt. Hover over the date to see its meaning and time.
 
 In **Impostazioni → Fornitori → API → Configura…**, choose Keychain (default)
-or **File locale** for each provider. Enter the key once in the new store.
-An empty field selects an existing key in that store only. Switching does
-not copy or delete existing credentials. Use the delete option to remove
-a local file. If the selected file is missing, the helper will not fall
+or **File locale** for each provider. To reuse a saved key, choose **Copia dal Portachiavi al file locale…**
+with the field empty. **Copia e attiva** reads the selected profile once,
+replaces its local file and verifies the copy before activating it. The
+original Keychain entry remains. Choosing **File locale** with an empty
+field uses an existing local key or offers the same confirmation if missing.
+To avoid Keychain access altogether, paste the complete key into **File locale**.
+Use the delete option to remove a local file. If the selected file is missing, the helper will not fall
 back to Keychain. Environment variables still take precedence.
 
 Local files are **plaintext** under
@@ -175,6 +177,13 @@ starts after the parallel tasks succeed.
   Enable **Collaudatore** for a final read-only assessment. Claude Code uses
   Read, Glob and Grep, plus Edit and Write only for the executor. It has no shell.
   A separate Git worktree starts from HEAD and excludes uncommitted edits.
+- In 0.9.5, choose **Correzioni e verifica…** on the completed results screen
+  to add editing, verification or both. If the editor already ran, choose
+  **Verifica…**. Select the models and limit the assignment to the findings
+  you want addressed. Confirm the target folder before any writes.
+  The original agents and synthesis are reused in the same project or worktree.
+  Only new calls add to usage. You can verify again after a later edit.
+  Returning to configuration or closing the window ends this option.
 - **Riprova incarichi falliti** reuses completed operations in the current
   window. Inspect partial edits before retrying an interrupted writer.
 - With MCP, pass an explicit `engine` per task. Optional `executor` and
@@ -450,7 +459,7 @@ npm test
 ```
 
 The build produces `desktop/Extensible Workflows.app`. Packaging writes
-`dist/Extensible-Workflows-0.9.3-arm64.zip`. Rebuild after changing embedded engine files.
+`dist/Extensible-Workflows-0.9.5-arm64.zip`. Rebuild after changing embedded engine files.
 The npm package is private to prevent accidental npm publication.
 
 See [HANDOFF.md](HANDOFF.md) for the current checkpoint, validation and

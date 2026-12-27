@@ -58,3 +58,55 @@ struct LocalKey {
         guard unlinkat(dir,name,0) == 0 else { throw CocoaError(.fileWriteNoPermission) }
     }
 }
+
+enum KeyInputError: LocalizedError {
+    case wrongProvider, masked, invalid, missing, verification
+    var errorDescription: String? {
+        switch self {
+        case .wrongProvider: "La chiave sembra appartenere all’altro fornitore. Controlla il profilo selezionato."
+        case .masked: "La chiave è oscurata o incompleta. Usa la copia dal Portachiavi oppure incolla la chiave completa."
+        case .invalid: "Controlla il prefisso e la presenza di spazi o caratteri non validi."
+        case .missing: "Chiave non disponibile nel Portachiavi per questo profilo o accesso negato. Puoi scegliere File locale e incollare la chiave completa."
+        case .verification: "Verifica del file locale non riuscita. Il profilo attivo non è cambiato."
+        }
+    }
+}
+
+enum APIKeyInput {
+    static func parse(_ raw:String, openAI:Bool) throws -> Data {
+        let edges = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:"\u{FEFF}\u{200B}"))
+        var key = raw.trimmingCharacters(in:edges)
+        let variable = openAI ? "OPENAI_API_KEY" : "ANTHROPIC_API_KEY"
+        if key.hasPrefix("export ") { key = String(key.dropFirst(7)).trimmingCharacters(in:edges) }
+        if let equals = key.firstIndex(of:"="), key[..<equals].trimmingCharacters(in:edges) == variable {
+            key = String(key[key.index(after:equals)...]).trimmingCharacters(in:edges)
+        }
+        for prefix in ["Authorization:", "x-api-key:", "Bearer "] where key.lowercased().hasPrefix(prefix.lowercased()) {
+            key = String(key.dropFirst(prefix.count)).trimmingCharacters(in:edges)
+        }
+        for (start,end) in [("\"","\""),("'","'"),("“","”"),("‘","’"),("`","`")] where key.count >= 2 && key.hasPrefix(start) && key.hasSuffix(end) {
+            key = String(key.dropFirst().dropLast()).trimmingCharacters(in:edges)
+        }
+        if key.contains("…") || key.contains("...") || key.contains("•") || key.contains("*") || key.utf8.count <= 25 {
+            throw KeyInputError.masked
+        }
+        guard key.hasPrefix("sk-"), key.utf8.count <= 8192,
+              key.utf8.allSatisfy({ (33...126).contains($0) }),
+              !key.contains(where:{ "\"'`;".contains($0) }) else { throw KeyInputError.invalid }
+        guard key.hasPrefix("sk-ant-") != openAI else { throw KeyInputError.wrongProvider }
+        return Data(key.utf8)
+    }
+}
+
+extension LocalKey {
+    func saveVerified(_ data:Data) throws {
+        try save(data)
+        guard read() == data else { throw KeyInputError.verification }
+    }
+
+    // Only called after explicit confirmation for the selected provider and profile.
+    func copyFromKeychain(_ source:() -> Data?) throws {
+        guard let data = source(), !data.isEmpty else { throw KeyInputError.missing }
+        try saveVerified(data)
+    }
+}

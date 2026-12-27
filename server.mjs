@@ -785,7 +785,7 @@ const summary = !args.synthesis ? reports : await agent(
 );
 if (!args.executor && !args.verifier) return summary;
 const results = {reports, summary};
-for (const stage of ["executor", "verifier"]) {
+for (const stage of ["precheck", "executor", "verifier"]) {
   const step = args[stage];
   if (!step) continue;
   results[stage] = await agent(
@@ -1009,6 +1009,7 @@ async function executeWorkflow({ state, cwd, sourceRoot, paths, worktreeDirector
     await atomicWrite(paths.result, state.result);
     await atomicWrite(paths.state, state);
     await appendEvent(paths, { type: "workflow.completed", runId });
+    lifecycle.onCompleted?.(structuredClone(state));
     return {
       runId, state: state.state, result: state.result, runDirectory: paths.directory,
       ...(worktreeDirectory ? { worktreeDirectory } : {}),
@@ -1069,6 +1070,45 @@ export async function startWorkflow(params, resume = false) {
   });
   const info = await started;
   return { ...info, background: true };
+}
+
+// Desktop only. The caller retains the completed snapshot in the private bridge.
+// Never load a script, approval policy or worktree path from a project for this action.
+export async function continueGuidedWorkflow(source, additions, lifecycle) {
+  if (source?.state !== "completed" || source.script !== GUIDED_WORKFLOW_SCRIPT ||
+      source.cwd !== process.cwd() || !lifecycle.beforeWrite) throw new Error("Invalid review session");
+  const {executor, verifier} = additions;
+  const previous = source.args;
+  if ((!executor && !verifier) || (executor && previous.executor) ||
+      (verifier && previous.verifier && !executor)) throw new Error("No new stage selected");
+  const normalized = normalizeGuidedWorkflow({
+    name:source.name, goal:previous.goal, synthesis:false, executor, verifier,
+    tasks:previous.tasks.map(({id,prompt,options})=>({id,prompt,...options})),
+  });
+  const args = {...previous};
+  // Keep the original operation order when verification preceded a later edit.
+  if (executor && args.verifier) {
+    args.precheck = args.verifier;
+    delete args.verifier;
+  }
+  if (executor) args.executor = normalized.executor;
+  if (verifier) args.verifier = normalized.verifier;
+  const expected = previous.tasks.map(t=>"parallel/guided/"+t.id+"/agent/1");
+  const priorStages = [previous.synthesis,previous.precheck,previous.executor,previous.verifier].filter(Boolean);
+  priorStages.forEach((_,i)=>expected.push("agent/"+(i+1)));
+  if (expected.length !== Object.keys(source.operations).length ||
+      expected.some(key=>source.operations[key]?.state !== "completed")) {
+    throw new Error("Risultati incompleti. Nessun agente riavviato.");
+  }
+  const id = randomUUID();
+  const child = {...source, args, id, parentRunId:source.id, state:"running",
+    createdAt:Date.now(), updatedAt:Date.now()};
+  delete child.result;
+  delete child.retry;
+  await atomicWrite(runPaths(source.cwd,id).state, child, {exclusive:true});
+  return runWorkflow({cwd:source.cwd,runId:id}, true, {...lifecycle, validateState(state) {
+    if (JSON.stringify(state) !== JSON.stringify(child)) throw new Error("Review state changed");
+  }});
 }
 
 export async function retryWorkflow(params, lifecycle = {}) {

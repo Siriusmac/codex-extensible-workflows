@@ -23,7 +23,9 @@ var local = preferences.bool(forKey:storageKey)
 var file = LocalKey(openAI:openAI,profile:active)
 var query = parameters(active)
 func readKey() -> Data? {
-  if local { return file.read() }
+  local ? file.read() : keychainData()
+}
+func keychainData() -> Data? {
   var q = query
   q[kSecReturnData as String] = true
   var item: CFTypeRef?
@@ -102,14 +104,14 @@ edit.submenu = submenu
 app.mainMenu = menu
 let dialog = NSAlert()
 dialog.messageText = "Impostazioni " + provider
-let help = "Il file locale è in chiaro e può essere letto da altre app del tuo utente. Per cambiare archivio reinserisci la chiave. Il campo vuoto usa solo una chiave già presente nell’archivio selezionato. La copia precedente rimane al suo posto."
+let help = "Il file locale è in chiaro e può essere letto da altre app del tuo utente. Per trasferire una chiave già salvata scegli Copia dal Portachiavi e lascia vuoto il campo. Per una nuova chiave scegli File locale e incollala."
 dialog.informativeText = help
 let box = NSView(frame:NSRect(x:0,y:0,width:400,height:108))
 let picker = NSPopUpButton(frame:NSRect(x:0,y:78,width:400,height:28))
 picker.addItems(withTitles:profiles)
 picker.selectItem(at:active)
 let storage = NSPopUpButton(frame:NSRect(x:0,y:40,width:400,height:28))
-storage.addItems(withTitles:["Portachiavi di macOS","File locale · senza Portachiavi","Elimina il file locale del profilo…"])
+storage.addItems(withTitles:["Portachiavi di macOS","File locale · senza Portachiavi","Copia dal Portachiavi al file locale…","Elimina il file locale del profilo…"])
 storage.selectItem(at:local ? 1 : 0)
 box.addSubview(storage)
 let field = NSSecureTextField(frame:NSRect(x:0,y:0,width:400,height:26))
@@ -131,7 +133,30 @@ while true {
   query = parameters(selected)
   file = LocalKey(openAI:openAI,profile:selected)
   local = storage.indexOfSelectedItem == 1
-  if storage.indexOfSelectedItem == 2 {
+  let emptyLocal = local && field.stringValue.isEmpty && file.read() == nil
+  if storage.indexOfSelectedItem == 2 || emptyLocal {
+    guard field.stringValue.isEmpty else {
+      dialog.informativeText = "Per copiare dal Portachiavi svuota il campo. Per salvare il testo inserito scegli File locale."
+      continue
+    }
+    let confirm = NSAlert()
+    confirm.messageText = "Copiare la chiave " + provider + " · " + profiles[selected] + " in un file locale?"
+    confirm.informativeText = "La chiave resterà nel Portachiavi. Il file in chiaro sostituirà l’eventuale copia locale e sarà leggibile dalle app del tuo utente. macOS può chiedere di autorizzare la lettura."
+    confirm.addButton(withTitle:"Annulla")
+    confirm.addButton(withTitle:"Copia e attiva")
+    guard confirm.runModal() == .alertSecondButtonReturn else { continue }
+    do {
+      try file.copyFromKeychain(keychainData)
+      local = true
+      activate()
+    } catch let error as KeyInputError {
+      dialog.informativeText = error.localizedDescription
+    } catch {
+      dialog.informativeText = "Copia non riuscita. Verifica i permessi di Application Support."
+    }
+    continue
+  }
+  if storage.indexOfSelectedItem == 3 {
     let confirm = NSAlert()
     confirm.messageText = "Eliminare la chiave locale " + provider + " · " + profiles[selected] + "?"
     confirm.informativeText = "La copia nel Portachiavi resta invariata. Se il file è attivo dovrai riconfigurare la chiave."
@@ -145,18 +170,20 @@ while true {
   field.stringValue = ""
   if key.isEmpty {
     if readKey()?.isEmpty == false { activate() }
-    dialog.informativeText = "Nessuna chiave accessibile per questo profilo. Inserisci una chiave o scegli un altro profilo."
+    dialog.informativeText = local
+      ? "Nessuna chiave locale disponibile. Scegli Copia dal Portachiavi oppure incolla la chiave completa."
+      : "Nessuna chiave accessibile nel Portachiavi. Inserisci una chiave o scegli un altro profilo."
     continue
   }
-  guard key.hasPrefix("sk-"), key.hasPrefix("sk-ant-") != openAI, key.count > 25, !key.contains(where:{$0.isWhitespace}) else {
-    dialog.informativeText = "Formato inatteso per " + provider + "."
+  let data:Data
+  do { data = try APIKeyInput.parse(key,openAI:openAI) }
+  catch {
+    dialog.informativeText = error.localizedDescription + " " + (openAI ? "OpenAI richiede sk-." : "Anthropic richiede sk-ant-.")
     continue
   }
-  let data = Data(key.utf8)
   if local {
     do {
-      try file.save(data)
-      guard file.read() == data else { throw CocoaError(.fileWriteUnknown) }
+      try file.saveVerified(data)
       activate()
     } catch {
       dialog.informativeText = "Impossibile salvare il file privato. Verifica i permessi di Application Support."

@@ -62,7 +62,13 @@ struct Agent: Identifiable, Encodable {
     var valid: Bool { !label.trim.isEmpty && !prompt.trim.isEmpty && (!engine.api || !model.trim.isEmpty) && engine.installed }
 }
 extension String { var trim: String { trimmingCharacters(in: .whitespacesAndNewlines) } }
+struct FollowUp: Encodable {
+    let action = "continue"
+    let executor: Agent?
+    let verifier: Agent?
+}
 struct FormData: Encodable {
+    let allowFollowUp = true
     var name = "Analisi del progetto"
     var goal = ""
     var tasks = [
@@ -104,6 +110,7 @@ struct Event: Decodable {
     var usage: Consumption?
     var state: String
     var retryable: Bool?
+    var followUp: Bool?
     var index: Int?
     var text: String?
     var directory: String?
@@ -184,6 +191,41 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
         do { try proc.run() }
         catch { configuring = false; profiles[engine] = error.localizedDescription }
     }
+    @Published var followUpAvailable = false
+    @Published var showFollowUp = false
+    @Published var nextEditor = Session.newExecutor()
+    @Published var nextCheck = Session.newVerifier()
+    func prepareFollowUp() {
+        nextEditor = executor
+        if let writer = availableWriters.first, !availableWriters.contains(nextEditor.engine) { nextEditor.select(writer) }
+        nextEditor.enabled = canEdit
+        nextCheck = verifier
+        nextCheck.id = UUID()
+        nextCheck.enabled = canVerify
+        showFollowUp = true
+    }
+    @Published var additions: [Agent] = []
+    private var addedWriter: Agent?
+    var writer: Agent? { executor.enabled ? executor : addedWriter }
+    var canEdit: Bool { writer == nil && !availableWriters.isEmpty }
+    var canVerify: Bool {
+        if additions.isEmpty { return !verifier.enabled }
+        return additions.last?.id == addedWriter?.id
+    }
+    func continueReview(_ request:FollowUp) {
+        guard phase == "completed", followUpAvailable, let input else { return }
+        let steps = [request.executor, request.verifier].compactMap { $0 }
+        guard !steps.isEmpty, steps.allSatisfy(\.valid) else { return }
+        do {
+            try input.fileHandleForWriting.write(contentsOf:JSONEncoder().encode(request) + Data([10]))
+            if let editor = request.executor { addedWriter = editor }
+            additions += steps
+            rows += steps.map { _ in Event(state:"waiting") }
+            followUpAvailable = false
+            phase = "running"
+            error = ""
+        } catch { self.error = "Sessione non disponibile. I risultati restano consultabili." }
+    }
     @Published var confirm = false
     @Published var showAction = false
     var action: String {
@@ -199,7 +241,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
     @Published var worktree = ""
     private var input: Pipe?
     var agents: [Agent] { form.tasks.filter(\.enabled) }
-    var plan: [Agent] { agents + [summary,executor,verifier].filter(\.enabled) }
+    var plan: [Agent] { agents + [summary,executor,verifier].filter(\.enabled) + additions }
     var busy: Bool { phase == "approval" || phase == "running" || phase == "stopping" }
     var ready: Bool { selected?.available == true && (!executor.enabled || availableWriters.contains(executor.engine)) && !form.name.trim.isEmpty && !form.goal.trim.isEmpty && !agents.isEmpty && plan.allSatisfy(\.valid) }
     var confirmation: String {
@@ -225,6 +267,10 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
     func reset() {
         try? input?.fileHandleForWriting.close()
         input = nil
+        followUpAvailable = false
+        additions = []
+        addedWriter = nil
+        rows = []
         phase = ""
         retryable = false
     }
@@ -257,12 +303,14 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
             Task {
                 do {
                     for try await line in out.fileHandleForReading.bytes.lines {
+                        guard input === pipe else { return }
                         let event = try JSONDecoder().decode(Event.self, from:Data(line.utf8))
                         if let i = event.index, rows.indices.contains(i) {
                             if let usage = event.usage {
                                 consumption[i] = usage
                                 continue
                             }
+                            if rows[i].state == "completed" && event.state == "completed" { continue }
                             rows[i] = event
                             if config.report { log.append(Date().formatted(date:.omitted,time:.standard) + "   " + plan[i].label + " · " + (titles[event.state] ?? event.state)) }
                         } else {
@@ -280,7 +328,8 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
                                 }
                                 phase = event.state
                                 retryable = event.retryable == true
-                                if retryable { continue }
+                                followUpAvailable = event.followUp == true
+                                if retryable || followUpAvailable { continue }
                                 return
                             }
                         }
@@ -338,6 +387,45 @@ struct AgentEditor: View {
                 TextField("Scrivi la mansione",text:$agent.prompt,axis:.vertical).lineLimit(1...5)
             }
         }.padding(10).background(Color.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:12))
+    }
+}
+
+struct FollowUpSheet: View {
+    @ObservedObject var s: Session
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        let verifying = s.nextCheck.enabled && (s.canVerify || s.nextEditor.enabled)
+        let steps = [s.nextEditor.enabled ? s.nextEditor : nil, verifying ? s.nextCheck : nil].compactMap { $0 }
+        VStack(alignment:.leading,spacing:14) {
+            Text("Prosegui dai risultati").font(.title2.bold())
+            Text("Gli agenti useranno l’analisi già conclusa. Puoi indicare quali criticità affrontare nella mansione.")
+            if s.canEdit {
+                Text("Correzioni").font(.headline)
+                AgentEditor(agent:$s.nextEditor,choices:s.availableWriters)
+            }
+            if s.canVerify || s.nextEditor.enabled {
+                Text(s.nextEditor.enabled || s.writer != nil ? "Verifica delle correzioni" : "Verifica in sola lettura").font(.headline)
+                AgentEditor(agent:$s.nextCheck)
+            }
+            if s.nextEditor.enabled {
+                Label("Prima di modificare i file ti chiederò conferma.", systemImage:"pencil")
+                Text(s.worktree.isEmpty ? s.project.path : s.worktree).font(.caption).textSelection(.enabled)
+            }
+            if !steps.isEmpty {
+                Text("Obiettivo, risultati e codice possono essere condivisi con " +
+                     Engine.allCases.filter { e in steps.contains { $0.engine == e } }.map(\.title).joined(separator:", ") + ".")
+                    .foregroundStyle(.secondary)
+                if steps.contains(where: { $0.engine.api }) { Text("Le API sono a consumo.").foregroundStyle(.orange) }
+            }
+            HStack {
+                Spacer()
+                Button("Annulla") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(s.nextEditor.enabled ? "Continua" : "Avvia verifica") {
+                    s.continueReview(FollowUp(executor:s.nextEditor.enabled ? s.nextEditor : nil, verifier:verifying ? s.nextCheck : nil))
+                    dismiss()
+                }.keyboardShortcut(.defaultAction).disabled(steps.isEmpty || !steps.allSatisfy(\.valid))
+            }
+        }.padding(24).frame(width:670)
     }
 }
 
@@ -481,6 +569,7 @@ struct Panel: View {
                 }.padding(12).background(.regularMaterial)
             }
         }
+        .sheet(isPresented:$s.showFollowUp) { FollowUpSheet(s:s) }
         .sheet(item:$s.edit) { item in ProjectEditor(s:s,item:item) }
         .alert("Avviare il workflow in \(s.project.lastPathComponent)?",isPresented:$s.confirm) {
             Button("Annulla",role:.cancel) {}
@@ -495,7 +584,7 @@ struct Panel: View {
                     Button("Avvia workflow", systemImage:"play.fill") { s.confirm = true }.disabled(!s.ready || s.configuring).buttonStyle(.borderedProminent)
                 } else if s.phase == "approval" {
                     VStack(alignment:.leading) {
-                        Text("Autorizzi le modifiche con " + s.executor.engine.title + "?").bold()
+                        Text("Autorizzi le modifiche con " + (s.writer?.engine.title ?? "l’esecutore") + "?").bold()
                         Text(s.target).lineLimit(1).truncationMode(.middle).help(s.target)
                     }
                     Spacer()
@@ -508,6 +597,11 @@ struct Panel: View {
                 } else {
                     Spacer()
                     Button("Torna alla configurazione") { s.reset() }
+                    if s.phase == "completed" && s.followUpAvailable && (s.canEdit || s.canVerify) {
+                        Button(s.canEdit ? "Correzioni e verifica…" : "Verifica…", systemImage:"arrow.right.circle") {
+                            s.prepareFollowUp()
+                        }.buttonStyle(.borderedProminent).help("Prosegui senza ripetere l’analisi")
+                    }
                     if s.retryable {
                         Button("Riprova incarichi falliti") { s.command("retry") }.buttonStyle(.borderedProminent)
                     }
