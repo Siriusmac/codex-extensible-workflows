@@ -1,4 +1,4 @@
-Extensible Workflows 0.9.7 • Anteprima locale per macOS 15+, solo Apple Silicon
+Extensible Workflows 0.9.8 • Anteprima locale per macOS 15+, solo Apple Silicon
 
 1. Servono Git e Node.js 22.19 o successivo. È supportato il runtime di ChatGPT.
    Per usare gli agenti CLI, installa Codex o Claude Code e accedi dal client
@@ -80,9 +80,9 @@ Extensible Workflows 0.9.7 • Anteprima locale per macOS 15+, solo Apple Silico
    apri una nuova sessione del client. Se il ripristino fallisce usa Mostra backup.
    Verifica aggiornamenti… controlla anche le release pubbliche su GitHub.
    L’installazione richiede conferma e una release immutabile con digest valido.
-   Per aggiornare dalla 0.9.6 completa le azioni sui risultati e salva le
+   Per aggiornare dalla 0.9.7 completa le azioni sui risultati e salva le
    bozze, poi scegli Verifica ora e Aggiorna e riavvia… Controlla che la
-   versione dell’app e dei plugin attivi sia 0.9.7.
+   versione dell’app e dei plugin attivi sia 0.9.8.
 
 Prima di disinstallare elimina eventuali file locali da Configura.
 Per disinstallare rimuovi i plugin codex-extensible-workflows@workflow-desktop

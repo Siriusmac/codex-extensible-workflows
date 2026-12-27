@@ -4,6 +4,11 @@ This changelog covers the independent Codex adaptation. The original project
 has its own release history at
 https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md.
 
+## [0.9.8](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.8) - 2026-12-27
+
+- Updated the macOS icon and included its editable Icon Composer source.
+- Added links to this repository, Andrea Baccega’s original project and his GitHub profile in the About window.
+
 ## [0.9.7](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.7) - 2026-12-27
 
 - Show access status and sign-in, installation or configuration actions beside active models.

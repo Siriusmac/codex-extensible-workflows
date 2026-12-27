@@ -708,10 +708,32 @@ class Delegate: NSObject, NSApplicationDelegate {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool { true }
 }
+private struct AboutView: View {
+    private let repository = URL(string:"https://github.com/" + Release.repo)!
+    private let author = URL(string:"https://github.com/vekexasia")!
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable().frame(width: 96, height: 96).accessibilityHidden(true)
+            Text("Extensible Workflows").font(.title.bold())
+            Text("Versione " + Release.current).foregroundStyle(.secondary)
+            Link(repository.absoluteString, destination: repository)
+            Divider().padding(.vertical, 4)
+            Link("Basato sul progetto originale di Andrea Baccega",
+                 destination: author.appendingPathComponent("pi-extensible-workflows"))
+            Link(author.absoluteString, destination: author)
+        }
+        .multilineTextAlignment(.center)
+        .frame(width: 440).padding(28)
+    }
+}
+
 @main struct Workflows: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
     @StateObject var s = Session()
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
     var body: some Scene {
         Window("Extensible Workflows",id:"workflow") {
             Panel(s:s).onAppear {
@@ -723,6 +745,9 @@ class Delegate: NSObject, NSApplicationDelegate {
                 CommandGroup(replacing:.newItem) {
                     Button("Aggiungi progetto…") { s.addProject() }.keyboardShortcut("o").disabled(!s.phase.isEmpty || s.edit != nil)
                 }
+                CommandGroup(replacing:.appInfo) {
+                    Button("Informazioni su Extensible Workflows") { openWindow(id:"about") }
+                }
                 CommandGroup(after:.appInfo) {
                     Button("Verifica aggiornamenti…") {
                         s.settingsTab = 1
@@ -732,6 +757,8 @@ class Delegate: NSObject, NSApplicationDelegate {
                 }
                 SidebarCommands()
             }
+        Window("Informazioni su Extensible Workflows", id:"about") { AboutView() }
+            .windowResizability(.contentSize).restorationBehavior(.disabled)
         Settings { AppSettings(s:s) }
     }
 }
