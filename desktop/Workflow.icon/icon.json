@@ -29,7 +29,7 @@
           "image-name" : "icona workflow solo bianco bold.svg",
           "name" : "icona workflow solo bianco bold",
           "position" : {
-            "scale" : 0.53,
+            "scale" : 0.48,
             "translation-in-points" : [
               0,
               0
@@ -51,7 +51,7 @@
           "image-name" : "icona workflow solo righe bold.svg",
           "name" : "icona workflow solo righe bold",
           "position" : {
-            "scale" : 0.53,
+            "scale" : 0.5,
             "translation-in-points" : [
               0,
               0

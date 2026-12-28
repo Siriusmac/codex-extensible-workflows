@@ -13,6 +13,17 @@ struct ReleaseTests {
             return Release(tag_name:"v0.10.0",immutable:locked,draft:false,prerelease:preview,assets:[item])
         }
         let release = fixture(url)
+        let base = ["CFBundleShortVersionString":"0.9.8"]
+        precondition(Release.appVersion(base) == "0.9.8")
+        precondition(Release.appVersion(base.merging(["EWHotfix":"1"]) { _,v in v }) == "0.9.8.1")
+        let patch = Release(tag_name:"v0.9.8.1",immutable:true,draft:false,prerelease:false,assets:[])
+        precondition(patch.newer(than:"0.9.8"))
+        precondition(!patch.newer(than:"0.9.8.1"))
+        precondition(!patch.newer(than:"0.9.9"))
+        precondition(release.newer(than:"0.9.8.1"))
+        for bad in ["0.9.8.0","0.9.8.1.1","0.9.8.x","0.9.8.1-beta","0.9.8.1\n"] {
+            precondition(Release.components(bad) == nil)
+        }
         precondition(release.newer(than:"0.9.0"))
         precondition(!release.newer(than:"1.0.0"))
         precondition(!release.newer(than:"0.10.0"))

@@ -710,7 +710,33 @@ class Delegate: NSObject, NSApplicationDelegate {
 }
 private struct AboutView: View {
     private let repository = URL(string:"https://github.com/" + Release.repo)!
-    private let author = URL(string:"https://github.com/vekexasia")!
+    private let upstream = URL(string:"https://github.com/vekexasia/pi-extensible-workflows")!
+
+    private func repositoryLink(_ url: URL) -> some View {
+        Button {
+            guard !NSWorkspace.shared.open(url) else { return }
+            let alert = NSAlert()
+            alert.messageText = "Impossibile aprire il browser"
+            alert.informativeText = url.absoluteString
+            alert.addButton(withTitle: "Copia indirizzo")
+            alert.addButton(withTitle: "Annulla")
+            if alert.runModal() == .alertFirstButtonReturn {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(verbatim: url.absoluteString).underline()
+                Image(systemName: "arrow.up.right.square").accessibilityHidden(true)
+            }
+            .foregroundStyle(Color(nsColor: .linkColor))
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isLink)
+        .help("Apri nel browser " + url.absoluteString)
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -718,11 +744,10 @@ private struct AboutView: View {
                 .resizable().frame(width: 96, height: 96).accessibilityHidden(true)
             Text("Extensible Workflows").font(.title.bold())
             Text("Versione " + Release.current).foregroundStyle(.secondary)
-            Link(repository.absoluteString, destination: repository)
+            repositoryLink(repository)
             Divider().padding(.vertical, 4)
-            Link("Basato sul progetto originale di Andrea Baccega",
-                 destination: author.appendingPathComponent("pi-extensible-workflows"))
-            Link(author.absoluteString, destination: author)
+            Text("Basato sul progetto originale di Andrea Baccega")
+            repositoryLink(upstream)
         }
         .multilineTextAlignment(.center)
         .frame(width: 440).padding(28)

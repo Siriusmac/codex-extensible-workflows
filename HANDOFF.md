@@ -1,16 +1,18 @@
 # Extensible Workflows handoff
 
-## Current checkpoint · 2026-12-27
+## Current checkpoint · 2026-12-28
 
-Release target **0.9.8** (build 19, macOS 15+, Apple silicon).
+Release target **0.9.8.1** (build 20, macOS 15+, Apple silicon).
 Both embedded plugins use 0.9.8. Publish the exact installer ZIP below as
-an immutable, stable GitHub release tagged v0.9.8. From 0.9.7 use
-**Impostazioni → Aggiornamento → Verifica ora → Aggiorna e riavvia…**.
+an immutable, stable GitHub release tagged v0.9.8.1. Install manually from
+0.9.8 because its updater requires three components. Remove EWHotfix from
+Info.plist when the next regular three-part release ships. The packager
+uses the app version independently of the plugin manifests.
 
 - Export the default 1024 px appearance of `desktop/Workflow.icon` with Icon
   Composer to `desktop/Workflow.png` before rebuilding the static ICNS.
   Check the app menu’s About window for the current version, project link,
-  upstream attribution and Andrea Baccega’s GitHub profile.
+  upstream attribution and direct link to Andrea Baccega’s original repository.
 - `desktop/Preflight.swift` shares provider status across active assignments,
   follow-ups and retries. Unknown access is advisory. Explicit failures block
   launch until the user signs in, reconfigures or checks again.
@@ -77,8 +79,8 @@ and has no Apple notarization.
    access only. Use a small authorized review to validate actual output,
    metering and the absence of Keychain prompts in local file mode.
 2. Test Claude Code separately with a signed-in CLI supporting `--restricted`.
-3. Test the upgrade from an installed 0.9.7. Check that the backup remains
-   available and that both active plugins match the new app version.
+3. Test the upgrade from an installed 0.9.8. Check that the backup remains
+   available and that both active plugins remain at 0.9.8.
    A development checkout can report a different marketplace origin.
    Retest from the installed app before changing marketplace configuration.
 
@@ -269,7 +271,7 @@ Anthropic key.
 ## Installation and pickup
 
 Use Node.js 22.19+, Git and Xcode on macOS. Both CLIs are optional.
-Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.8-arm64.zip`
+Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.8.1-arm64.zip`
 and run `Installa.command`. The app lives in `~/Applications/Extensible Workflows.app`.
 Its embedded marketplace is `workflow-desktop`. Disable any duplicate
 development installation and start a fresh task. Configure the toolbar

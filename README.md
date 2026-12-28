@@ -13,15 +13,14 @@ This is an independent MIT-licensed adaptation of Andrea "vekexasia" Baccega’s
 The [upstream comparison](#upstream-relationship) and [NOTICE](NOTICE.md)
 describe which concepts came from Pi and how the Codex runtime differs.
 
-## Download 0.9.8
+## Download 0.9.8.1
 
 Open **Extensible Workflows → Informazioni su Extensible Workflows** to see
-the new icon, visit this repository, or explore Andrea Baccega’s original
-project and GitHub profile. [Update from 0.9.6 or 0.9.7](#upgrade-to-098)
-or use the installer below.
+the revised icon and open either this repository or Andrea Baccega’s original
+project. [Install this hotfix manually](#upgrade-to-0981).
 
-[Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.8/Extensible-Workflows-0.9.8-arm64.zip)
-or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.8).
+[Download the Apple silicon installer](https://github.com/Siriusmac/codex-extensible-workflows/releases/download/v0.9.8.1/Extensible-Workflows-0.9.8.1-arm64.zip)
+or read the [release notes](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.8.1).
 Choose the installer ZIP in **Assets**. GitHub’s source archives contain the code
 and build scripts. The app is ad-hoc signed and has not been notarized by Apple.
 
@@ -42,11 +41,11 @@ Select an image for full size.
 
 ## Install the app and select providers
 
-Version 0.9.8 targets macOS 15 or later on Apple silicon.
+Version 0.9.8.1 targets macOS 15 or later on Apple silicon.
 Install Git and Node.js 22.19+. Sign in to the official CLIs you want to use.
 The installer also checks for the Node runtime bundled with ChatGPT.
 
-1. Extract the entire `Extensible-Workflows-0.9.8-arm64.zip` archive. If you have the
+1. Extract the entire `Extensible-Workflows-0.9.8.1-arm64.zip` archive. If you have the
    source checkout, [build the ZIP locally](#development-and-validation).
 2. Quit Workflow and open `Installa.command` alongside `Extensible Workflows.app`.
    It backs up the old app and preserves legacy launcher paths on upgrade.
@@ -115,7 +114,7 @@ successful login does not guarantee access to a specific model.
 Open **Extensible Workflows → Verifica aggiornamenti…** or **Impostazioni →
 Aggiornamento**. Startup scans read the CLI inventories for
 the current user. Codex checks the bundled marketplace and other configured
-Workflow sources. In 0.9.8, use the manual Claude plugin check for a live CLI inventory.
+Workflow sources. In 0.9.8.1, use the manual Claude plugin check for a live CLI inventory.
 The panel compares installed and bundled versions and flags duplicate copies.
 Manual API checks request only the provider model list. They do not run inference.
 
@@ -127,20 +126,21 @@ On failure it attempts recovery and verifies the active version. A failed
 verification shows the backup location. Start a new client session after changes.
 
 App updates require confirmation. Publish a stable **immutable** GitHub release
-in this repository using a tag like `v0.9.8` and the unmodified package named
-`Extensible-Workflows-0.9.8-arm64.zip` with the matching version. The updater
+in this repository using a tag like `v0.9.8.1` and the unmodified package named
+`Extensible-Workflows-0.9.8.1-arm64.zip` with the matching version. The updater
 requires the GitHub SHA-256 digest, expected path, bundle identifier, arm64
 executable and valid signature. It trusts the public GitHub repository and
 HTTPS. Ad-hoc signing does not verify publisher identity. A private or missing
 release cannot be installed automatically. The app preserves a local backup
 before replacing the copy in the user's Applications folder.
 
-### Upgrade to 0.9.8
+### Upgrade to 0.9.8.1
 
-Save your drafts and finish active work. In **0.9.6 or 0.9.7**, open **Impostazioni →
-Aggiornamento → Verifica ora**, then confirm **Aggiorna e riavvia…**.
-Versions 0.9.0 through 0.9.5 call the tab **Aggiornamenti e diagnostica**.
-Earlier versions need the installer.
+The 0.9.8 updater accepts only three version components. Save your drafts,
+finish active work and quit the app. Extract the installer ZIP above and
+open **Installa.command**. The installer backs up the previous app.
+Check **Informazioni su Extensible Workflows** for 0.9.8.1. Both plugins
+remain at 0.9.8. This build recognizes future three- and four-part releases.
 
 After restart, open **Impostazioni → Aggiornamento** to check the app and active plugins.
 Provider settings are now under **Modelli**.
@@ -231,7 +231,7 @@ starts after the parallel tasks succeed.
   Enable **Collaudatore** for a final read-only assessment. Claude Code uses
   Read, Glob and Grep, plus Edit and Write only for the executor. It has no shell.
   A separate Git worktree starts from HEAD and excludes uncommitted edits.
-- In 0.9.8, choose **Correzioni e verifica…** on the completed results screen
+- In 0.9.8.1, choose **Correzioni e verifica…** on the completed results screen
   to add editing, verification or both. If the editor already ran, choose
   **Verifica…**. Select the models and limit the assignment to the findings
   you want addressed. Confirm the target folder before any writes.
@@ -513,7 +513,7 @@ npm test
 ```
 
 The build produces `desktop/Extensible Workflows.app`. Packaging writes
-`dist/Extensible-Workflows-0.9.8-arm64.zip`. Rebuild after changing embedded engine files.
+`dist/Extensible-Workflows-0.9.8.1-arm64.zip`. Rebuild after changing embedded engine files.
 The npm package is private to prevent accidental npm publication.
 
 See [HANDOFF.md](HANDOFF.md) for the current checkpoint, validation and

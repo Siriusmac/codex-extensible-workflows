@@ -15,10 +15,17 @@ struct Release: Decodable, Sendable {
     let assets: [Asset]
     static let repo = "Siriusmac/codex-extensible-workflows"
     static let page = URL(string:"https://github.com/" + repo + "/releases")!
-    static let current = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.0.0"
+    static func appVersion(_ info: [String:Any]) -> String? {
+        guard let base = info["CFBundleShortVersionString"] as? String,
+              base.split(separator:".").count == 3, components(base) != nil else { return nil }
+        guard let value = info["EWHotfix"] else { return base }
+        guard let suffix = value as? String, components(base + "." + suffix) != nil else { return nil }
+        return base + "." + suffix
+    }
+    static let current = appVersion(Bundle.main.infoDictionary ?? [:]) ?? "0.0.0"
     var version: String { tag_name.hasPrefix("v") ? String(tag_name.dropFirst()) : tag_name }
     static func components(_ v:String) -> [Int]? {
-        guard v.range(of:#"^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$"#,options:.regularExpression) != nil else { return nil }
+        guard v.range(of:#"^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:\.[1-9][0-9]{0,5})?\z"#,options:.regularExpression) != nil else { return nil }
         return v.split(separator:".").compactMap{Int($0)}
     }
     func newer(than local:String) -> Bool {
@@ -71,9 +78,9 @@ struct Release: Decodable, Sendable {
         _ = try Self.command("/usr/bin/ditto",["-x","-k",file.path,staging.path])
         let app = staging.appendingPathComponent(folder + "/Extensible Workflows.app")
         guard app.resolvingSymlinksInPath().path == app.path,
-              let info = NSDictionary(contentsOf:app.appendingPathComponent("Contents/Info.plist")),
+              let info = NSDictionary(contentsOf:app.appendingPathComponent("Contents/Info.plist")) as? [String:Any],
               info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
-              info["CFBundleShortVersionString"] as? String == version,
+              Self.appVersion(info) == version,
               info["CFBundleExecutable"] as? String == "Workflow" else { throw URLError(.cannotDecodeContentData) }
         _ = try Self.command("/usr/bin/codesign",["--verify","--deep","--strict",app.path])
         _ = try Self.command("/usr/bin/lipo",["-verify_arch","arm64",app.appendingPathComponent("Contents/MacOS/Workflow").path])
