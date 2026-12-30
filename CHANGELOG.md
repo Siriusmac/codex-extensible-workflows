@@ -4,6 +4,12 @@ This changelog covers the independent Codex adaptation. The original project
 has its own release history at
 https://github.com/vekexasia/pi-extensible-workflows/blob/main/CHANGELOG.md.
 
+## [0.9.9](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.9) - 2026-12-31
+
+- Added per-project Git permissions, explicit local sync and a confirmed commit and push action after successful corrections.
+- Updated the main checkout from isolated review worktrees and added push retry without duplicating commits.
+- Refresh the bundled macOS icon when rebuilding and launching the app.
+
 ## [0.9.8.1](https://github.com/Siriusmac/codex-extensible-workflows/releases/tag/v0.9.8.1) - 2026-12-28
 
 - Adjusted the icon spacing and made both repository addresses in About open in the default browser. The credit now points directly to Andrea Baccega’s original project.

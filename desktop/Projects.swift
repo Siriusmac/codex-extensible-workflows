@@ -7,6 +7,13 @@ struct Project: Identifiable, Codable, Equatable {
     var archived: [String]?
     var issueAccess: String?
     var trustedOrigin: String?
+    var codeAccess: String?
+    var codeOrigin: String?
+    var repositoryAccess: String {
+        guard !github.isEmpty, codeOrigin == github, let codeAccess,
+              ["read","write"].contains(codeAccess) else { return "off" }
+        return codeAccess
+    }
     func permitsLocalEdits(at target:String) -> Bool {
         !github.isEmpty && trustedOrigin == github && target == path &&
         folder.resolvingSymlinksInPath().path == path && Self.origin(folder) == github

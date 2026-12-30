@@ -44,6 +44,19 @@ struct ProjectTests {
         precondition(IssueAction.list.arguments(for:linked)?.last == "github.com/Test/repo")
         precondition(IssueAction.create("Test","").arguments(for:linked) == nil)
         precondition(IssueAction.close(42).arguments(for:linked) == nil)
+        precondition(linked.repositoryAccess == "off")
+        linked.codeAccess = "write"
+        precondition(linked.repositoryAccess == "off")
+        linked.codeOrigin = expected
+        precondition(linked.repositoryAccess == "write")
+        precondition(IssueAction.close(42).arguments(for:linked) == nil)
+        defaults.set(try JSONEncoder().encode([linked]),forKey:"projects")
+        precondition(Project.load(defaults).first?.repositoryAccess == "write")
+        linked.github = "https://github.com/Test/other"
+        precondition(linked.repositoryAccess == "off")
+        linked.github = expected
+        linked.codeAccess = "read"
+        precondition(linked.repositoryAccess == "read")
         linked.issueAccess = "write"
         precondition(IssueAction.close(42).arguments(for:linked)?.contains("42") == true)
         precondition(IssueAction.create("--repo=other/test","-a").arguments(for:linked)?.contains("--title=--repo=other/test") == true)

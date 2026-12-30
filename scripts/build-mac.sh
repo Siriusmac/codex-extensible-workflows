@@ -12,7 +12,7 @@ cp desktop/marketplace.json "$market/.agents/plugins/"
 cp -R .codex-plugin skills "$plugin/"
 cp .mcp.json package.json server.mjs usage.mjs claude-code.mjs anthropic-review.mjs anthropic-models.json LICENSE NOTICE.md README.md "$plugin/"
 cp bin/codex-workflows-mcp "$plugin/bin/"
-cp desktop/bridge.mjs "$plugin/desktop/"
+cp desktop/bridge.mjs desktop/repository.mjs "$plugin/desktop/"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 icons="$tmp/Workflow.iconset"
@@ -41,3 +41,5 @@ cp -R desktop/claude/skills "$plugin/bin" "$plugin/.codex-plugin" "$claudePlugin
 cp "$plugin/"*.mjs "$plugin/"*.json "$plugin/LICENSE" "$plugin/NOTICE.md" "$claudePlugin/"
 codesign --force -s - "$app"
 codesign --verify --deep --strict "$app"
+# Reusing an existing bundle can leave macOS showing an earlier icon.
+touch "$app"

@@ -1,3 +1,4 @@
+import {repository} from "./repository.mjs";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +16,26 @@ process.stdout.on("error", stop);
 input.on("close", stop);
 let form, approve, failed, completed, busy = false;
 const extra = [];
+// Publication is a user action on the private pipe, never a tool given to a model.
+let repo, baseline, writing, publication, gitNotice, canPublish = false;
+function capture(action) {
+  try { return action(); }
+  catch (error) { gitNotice = error.message; }
+}
+function publish(message) {
+  const branch = publication.branch;
+  try {
+    const text = repo.publish(publication,message);
+    publication = null;
+    canPublish = false;
+    send({state:"published",text});
+    input.close(); process.stdin.destroy();
+  } catch (error) {
+    const commit = publication.commit;
+    const prefix = commit ? "Commit locale "+commit.slice(0,8)+" · push non confermato. " : "";
+    send({state:"publishFailed",text:prefix+error.message,publication:{branch,files:publication.files,commit}});
+  }
+}
 
 // One bridge per review, including retries. Replayed results never emit usage.
 const meters = new Map();
@@ -45,6 +66,7 @@ async function execute(snapshot, additions) {
   const previous = completed;
   completed = null;
   busy = true;
+  canPublish = false;
   failed = null;
   try {
     const task = ({label, prompt, model, engine}, i) => ({
@@ -96,11 +118,20 @@ async function execute(snapshot, additions) {
           approve = () => {
             controller.signal.removeEventListener("abort", abort);
             approve = null;
+            if (form.publishOrigin) {
+              repo ??= repository(process.cwd(),form.publishOrigin);
+              baseline ??= capture(()=>repo.start(cwd));
+              writing = key;
+            }
             resolve();
           };
         });
       },
       onAgent(key, state, value) {
+        if (key===writing && state==="completed") {
+          writing = undefined;
+          if (baseline) publication = capture(()=>repo.preview(baseline));
+        }
         const index = indexOf(key);
         if (state === "running") started.add(index);
         if (started.has(index) && ["failed","stopped"].includes(state)) record(index,null);
@@ -119,13 +150,15 @@ async function execute(snapshot, additions) {
           progressUpdates:form.report === true, concurrency:form.concurrency,
           sandbox:"read-only", approvalPolicy:"never", worktree:form.worktree === true,
         }, false, lifecycle);
-    send({ state:run.state, followUp:!!completed, directory:run.runDirectory, worktree:run.worktreeDirectory });
+    canPublish = run.state==="completed" && !!publication;
+    send({state:run.state,gitNotice,publication:canPublish ? {branch:publication.branch,files:publication.files} : undefined,
+      followUp:!!completed,directory:run.runDirectory,worktree:run.worktreeDirectory});
   } catch (error) {
     send({state:controller.signal.aborted ? "stopped" : "failed", text:error.message,
       directory:error.runDirectory, worktree:failed?.worktreeDirectory, retryable:!!failed});
   } finally {
     busy = false;
-    if ((!failed && !completed) || controller.signal.aborted) {
+    if ((!failed && !completed && !canPublish) || controller.signal.aborted) {
       input.close();
       process.stdin.destroy();
     }
@@ -138,9 +171,10 @@ input.on("line", line => {
   } else if (line === "stop") stop();
   else if (line === "approve") approve?.();
   else if (line === "retry" && !busy && failed) void execute(failed);
-  else if (!busy && completed) {
+  else if (!busy && !failed && (completed || publication)) {
     let request;
     try { request = JSON.parse(line); } catch { return; }
-    if (request?.action === "continue") void execute(null, {executor:request.executor, verifier:request.verifier});
+    if (request?.action === "publish" && canPublish) publish(request.message);
+    else if (request?.action === "continue" && completed && !publication?.commit) void execute(null, {executor:request.executor, verifier:request.verifier});
   }
 });

@@ -1,13 +1,26 @@
 # Extensible Workflows handoff
 
-## Current checkpoint · 2026-12-28
+## Release 0.9.9 · 2026-12-31
 
-Release target **0.9.8.1** (build 20, macOS 15+, Apple silicon).
-Both embedded plugins use 0.9.8. Publish the exact installer ZIP below as
-an immutable, stable GitHub release tagged v0.9.8.1. Install manually from
-0.9.8 because its updater requires three components. Remove EWHotfix from
-Info.plist when the next regular three-part release ships. The packager
-uses the app version independently of the plugin manifests.
+Build 21 targets Apple silicon on macOS 15+. Both plugin manifests use
+0.9.9. The three-part bundle version no longer needs EWHotfix. Use the
+stable, immutable tag v0.9.9 and the installer ZIP listed below.
+From 0.9.8.1, use **Impostazioni → Aggiornamento → Verifica ora →
+Aggiorna e riavvia…**. Leave the installed copy in place for the live test.
+
+- The project editor persists code access separately from issue access and
+  editor approval. Existing projects default to off. The URL must match origin.
+- The private desktop bridge holds the publication plan in memory. It captures
+  a clean baseline on approval and a temporary-index tree when the writer
+  finishes. No Git publishing commands are exposed to agents or restored runs.
+  New corrections after reopening an analysis can create a fresh plan.
+- `desktop/repository.mjs` handles explicit fast-forward sync, commit,
+  local worktree integration, push and retry. Keep it beside the bundled bridge.
+  Test with `npm test`. Git integration tests use temporary bare remotes.
+  Live GitHub credentials and branch protection have not been tested.
+- The build refreshes the bundle timestamp and loads the bundled icon on launch.
+
+### Packaging notes
 
 - Export the default 1024 px appearance of `desktop/Workflow.icon` with Icon
   Composer to `desktop/Workflow.png` before rebuilding the static ICNS.
@@ -71,7 +84,7 @@ and has no Apple notarization.
   successful review. When none succeeded, it marks the latest failed or
   stopped attempt. This fallback was verified in the native window.
 - The local package passed isolated installation, signature and architecture
-  checks. Both embedded MCP servers advertised eight tools at 0.9.8.
+  checks. Both embedded MCP servers advertised eight tools at 0.9.9.
 
 ### Next checks
 
@@ -79,8 +92,8 @@ and has no Apple notarization.
    access only. Use a small authorized review to validate actual output,
    metering and the absence of Keychain prompts in local file mode.
 2. Test Claude Code separately with a signed-in CLI supporting `--restricted`.
-3. Test the upgrade from an installed 0.9.8. Check that the backup remains
-   available and that both active plugins remain at 0.9.8.
+3. Test the upgrade from an installed 0.9.8.1. Check that the backup remains
+   available and that active plugins update to 0.9.9.
    A development checkout can report a different marketplace origin.
    Retest from the installed app before changing marketplace configuration.
 
@@ -271,7 +284,7 @@ Anthropic key.
 ## Installation and pickup
 
 Use Node.js 22.19+, Git and Xcode on macOS. Both CLIs are optional.
-Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.8.1-arm64.zip`
+Run `./scripts/package-mac.sh`, extract `dist/Extensible-Workflows-0.9.9-arm64.zip`
 and run `Installa.command`. The app lives in `~/Applications/Extensible Workflows.app`.
 Its embedded marketplace is `workflow-desktop`. Disable any duplicate
 development installation and start a fresh task. Configure the toolbar

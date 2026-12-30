@@ -108,7 +108,7 @@ extension Session {
     func upgradeApp() {
         let fm = FileManager.default
         let app = Bundle.main.bundleURL
-        guard phase.isEmpty,!configuring,let latest = release,latest.package != nil else { return }
+        guard phase.isEmpty,!gitBusy,!configuring,let latest = release,latest.package != nil else { return }
         guard app.path == home.appendingPathComponent("Applications/Extensible Workflows.app").path,
               app.resolvingSymlinksInPath().path == app.path else {
             releaseStatus = "Aggiorna dalla copia installata in ~/Applications."

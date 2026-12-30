@@ -6,6 +6,7 @@ extension Session {
     func openProject(_ path:String?) {
         guard phase.isEmpty,let path, path != project.path else { return }
         if project != home { drafts[project.path] = (form,summary,executor,verifier) }
+        gitNotice = ""
         project = URL(fileURLWithPath:path,isDirectory:true)
         UserDefaults.standard.set(path,forKey:"selectedProject")
         if let draft = drafts[path] {
@@ -39,6 +40,8 @@ extension Session {
             projects[i].github = item.github
             projects[i].issueAccess = item.issueAccess
             projects[i].trustedOrigin = item.trustedOrigin
+            projects[i].codeAccess = item.codeAccess
+            projects[i].codeOrigin = item.codeOrigin
         }
         else { projects.append(item) }
         openProject(item.path)
@@ -63,6 +66,9 @@ struct ProjectEditor: View {
     var access: Binding<String> {
         Binding(get:{s.edit?.issueAccess ?? "off"},set:{s.edit?.issueAccess = $0})
     }
+    var codeAccess: Binding<String> {
+        Binding(get:{s.edit?.codeAccess ?? "off"},set:{s.edit?.codeAccess = $0})
+    }
     var normalized: String? { Project.repository(s.edit?.github ?? item.github) }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
@@ -73,6 +79,8 @@ struct ProjectEditor: View {
                 if Project.repository(value) != normalized {
                     s.edit?.issueAccess = "off"
                     s.edit?.trustedOrigin = nil
+                    s.edit?.codeAccess = "off"
+                    s.edit?.codeOrigin = nil
                 }
                 s.edit?.github = value
             }))
@@ -83,6 +91,12 @@ struct ProjectEditor: View {
             }
             if let normalized, !normalized.isEmpty {
                 if normalized == origin {
+                    Picker("Codice su GitHub",selection:codeAccess) {
+                        Text("Disattivato").tag("off")
+                        Text("Lettura e aggiornamento locale").tag("read")
+                        Text("Lettura e scrittura · commit e push").tag("write")
+                    }
+                    Text("Usa le credenziali Git già configurate. Puoi aggiornare il branch locale prima dell’analisi. Con la scrittura, scegli se pubblicare le correzioni al termine.").font(.callout).foregroundStyle(.secondary)
                     Toggle("Autorizza le correzioni locali all’avvio",isOn:Binding(
                         get:{s.edit?.trustedOrigin == normalized},
                         set:{s.edit?.trustedOrigin = $0 ? normalized : nil}))
@@ -95,14 +109,19 @@ struct ProjectEditor: View {
                     Text("Lettura").tag("read")
                     Text("Lettura, creazione e chiusura").tag("write")
                 }
-                Text("Usa l’account attivo in GitHub CLI (gh auth login). Il permesso vale per questo progetto. Commit e push restano esclusi.").font(.callout).foregroundStyle(.secondary)
+                Text("Usa l’account attivo in GitHub CLI (gh auth login). Il permesso vale per questo progetto. Le autorizzazioni per il codice sono separate.").font(.callout).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
                 Button("Annulla") { s.edit = nil }.keyboardShortcut(.cancelAction)
                 Button(s.projects.contains(where:{$0.id == item.id}) ? "Salva" : "Aggiungi progetto") {
                     guard let normalized else { return }
-                    s.saveProject(Project(path:item.path,github:normalized,issueAccess:normalized.isEmpty ? nil : access.wrappedValue,trustedOrigin:s.edit?.trustedOrigin == normalized && origin == normalized ? normalized : nil))
+                    let linked = !normalized.isEmpty && normalized == origin
+                    s.saveProject(Project(path:item.path,github:normalized,
+                        issueAccess:normalized.isEmpty ? nil : access.wrappedValue,
+                        trustedOrigin:linked && s.edit?.trustedOrigin == normalized ? normalized : nil,
+                        codeAccess:linked ? codeAccess.wrappedValue : nil,
+                        codeOrigin:linked && codeAccess.wrappedValue != "off" ? normalized : nil))
                     s.edit = nil
                 }.keyboardShortcut(.defaultAction).disabled(normalized == nil)
             }

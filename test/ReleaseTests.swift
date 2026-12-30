@@ -20,6 +20,8 @@ struct ReleaseTests {
         precondition(patch.newer(than:"0.9.8"))
         precondition(!patch.newer(than:"0.9.8.1"))
         precondition(!patch.newer(than:"0.9.9"))
+        let stable = Release(tag_name:"v0.9.9",immutable:true,draft:false,prerelease:false,assets:[])
+        precondition(stable.newer(than:patch.version))
         precondition(release.newer(than:"0.9.8.1"))
         for bad in ["0.9.8.0","0.9.8.1.1","0.9.8.x","0.9.8.1-beta","0.9.8.1\n"] {
             precondition(Release.components(bad) == nil)

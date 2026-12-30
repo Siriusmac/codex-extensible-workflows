@@ -1,6 +1,6 @@
 {
   "name": "codex-extensible-workflows",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "description": "Coordinate Codex and Claude Code reviews, apply approved fixes and verify changes. The macOS app also reopens reviews and prepares workflows from GitHub issues.",
   "author": {
     "name": "Community adaptation"

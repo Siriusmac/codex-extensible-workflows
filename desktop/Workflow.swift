@@ -73,6 +73,7 @@ struct Restore: Encodable {
     let reports: [String]
 }
 struct FormData: Encodable {
+    var publishOrigin: String?
     var restore: Restore?
     let allowFollowUp = true
     var name = "Analisi del progetto"
@@ -112,7 +113,14 @@ struct Consumption: Decodable {
         return result + (hint ? " (modello da configurazione)" : "")
     }
 }
+struct Publication: Decodable {
+    let branch: String
+    let files: [String]
+    let commit: String?
+}
 struct Event: Decodable {
+    var publication: Publication?
+    var gitNotice: String?
     var usage: Consumption?
     var state: String
     var retryable: Bool?
@@ -233,6 +241,46 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
         do { try proc.run() }
         catch { configuring = false; profiles[engine] = error.localizedDescription }
     }
+    @Published var publication: Publication?
+    @Published var showPublication = false
+    @Published var commitMessage = ""
+    @Published var gitNotice = ""
+    @Published var gitBusy = false
+    func publish() {
+        guard phase == "completed", !gitBusy, publication != nil, let input,
+              selected?.repositoryAccess == "write", !commitMessage.trim.isEmpty else { return }
+        do {
+            let data = try JSONEncoder().encode(["action":"publish","message":commitMessage.trim])
+            try input.fileHandleForWriting.write(contentsOf:data + Data([10]))
+            gitBusy = true
+            gitNotice = "Aggiornamento del branch locale e pubblicazione su GitHub…"
+        } catch { gitNotice = "Sessione chiusa. Controlla il repository locale." }
+        showPublication = false
+    }
+    func syncRepository() {
+        guard let item = selected, item.repositoryAccess != "off", phase.isEmpty, !gitBusy, !configuring else { return }
+        gitBusy = true
+        gitNotice = "Controllo del branch su GitHub…"
+        let (node,prefix) = nodeCommand()
+        let args = prefix + [desktop.appendingPathComponent("repository.mjs").path,item.github]
+        Task {
+            let result = await Task.detached {
+                let proc = Process(), pipe = Pipe()
+                proc.executableURL = node
+                proc.arguments = args
+                proc.currentDirectoryURL = item.folder
+                proc.standardInput = FileHandle.nullDevice
+                proc.standardOutput = pipe
+                proc.standardError = FileHandle.nullDevice
+                do { try proc.run() } catch { return "Impossibile avviare Node.js." }
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+                return String(decoding:data,as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+            }.value
+            gitBusy = false
+            gitNotice = result.isEmpty ? "Aggiornamento non confermato. Controlla Git." : result
+        }
+    }
     @Published var followUpAvailable = false
     @Published var showFollowUp = false
     @Published var nextEditor = Session.newExecutor()
@@ -284,7 +332,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
     private var input: Pipe?
     var agents: [Agent] { form.tasks.filter(\.enabled) }
     var plan: [Agent] { agents + [summary,executor,verifier].filter(\.enabled) + additions }
-    var busy: Bool { phase == "approval" || phase == "running" || phase == "stopping" }
+    var busy: Bool { gitBusy || phase == "approval" || phase == "running" || phase == "stopping" }
     var ready: Bool { selected?.available == true && (!executor.enabled || availableWriters.contains(executor.engine)) && !form.name.trim.isEmpty && !form.goal.trim.isEmpty && !agents.isEmpty && permits(plan) }
     var preauthorized: Bool { !form.worktree && selected?.trustedOrigin == selected?.github && selected?.trustedOrigin != nil }
     var confirmation: String {
@@ -308,6 +356,9 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
         } catch let failure { phase = "failed"; error = failure.localizedDescription }
     }
     func reset() {
+        guard !gitBusy else { return }
+        publication = nil
+        gitNotice = ""
         try? input?.fileHandleForWriting.close()
         input = nil
         if let saved = beforeRestore {
@@ -328,6 +379,10 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
     func start() {
         guard ready || form.restore != nil, !busy, !configuring else { return }
         var config = form
+        config.publishOrigin = selected?.repositoryAccess == "write" ? selected?.github : nil
+        gitNotice = ""
+        publication = nil
+        commitMessage = String(("Correzioni · " + form.name.trim).prefix(500))
         config.tasks = agents
         config.summary = summary.enabled ? summary : nil
         config.executor = executor.enabled ? executor : nil
@@ -366,6 +421,14 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
                             rows[i] = event
                             if config.report { log.append(Date().formatted(date:.omitted,time:.standard) + "   " + plan[i].label + " · " + (titles[event.state] ?? event.state)) }
                         } else {
+                            if event.state == "published" || event.state == "publishFailed" {
+                                gitBusy = false
+                                gitNotice = event.text ?? ""
+                                publication = event.publication
+                                if event.state == "published" || publication?.commit != nil { followUpAvailable = false }
+                                if event.state == "published" { return }
+                                continue
+                            }
                             directory = event.directory ?? directory
                             worktree = event.worktree ?? worktree
                             if event.state == "approval" {
@@ -387,7 +450,9 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
                                 phase = event.state
                                 retryable = event.retryable == true
                                 followUpAvailable = event.followUp == true
-                                if retryable || followUpAvailable { continue }
+                                publication = phase == "completed" ? event.publication : nil
+                                gitNotice = event.gitNotice ?? ""
+                                if retryable || followUpAvailable || publication != nil { continue }
                                 return
                             }
                         }
@@ -395,6 +460,7 @@ let titles = ["approval":"In attesa di conferma","running":"In corso", "failed":
                     guard input === pipe else { return }
                     error = "Il motore si è chiuso senza risultato. Verifica Node.js 22.19 o successivo."
                 } catch let failure { guard input === pipe else { return }; error = failure.localizedDescription }
+                gitBusy = false
                 phase = "failed"
             }
             Task {
@@ -533,6 +599,16 @@ struct Panel: View {
                 Toggle("Resoconto in diretta",isOn:$s.form.report)
             }
             Toggle("Crea un worktree Git separato da HEAD",isOn:$s.form.worktree)
+            if let item = s.selected, item.repositoryAccess != "off" {
+                HStack {
+                    Button("Aggiorna copia locale",systemImage:"arrow.triangle.2.circlepath") { s.syncRepository() }
+                    Text("Solo avanzamento diretto del branch corrente da GitHub.").foregroundStyle(.secondary)
+                }
+                if item.repositoryAccess == "write" {
+                    Text("Per usare Commit e push dopo le correzioni, parti da una copia pulita e aggiornata.").font(.callout)
+                }
+                if !s.gitNotice.isEmpty { Text(s.gitNotice).textSelection(.enabled) }
+            }
             if s.plan.contains(where:{ $0.engine.api }) {
                 Text("API a consumo. Gli agenti ricevono incarico, stato Git ed estratti richiesti.").foregroundStyle(.orange)
             }
@@ -541,6 +617,7 @@ struct Panel: View {
     var tracking: some View {
         let count = s.rows.filter { ["completed","failed","stopped"].contains($0.state) }.count
         return VStack(alignment:.leading,spacing:16) {
+            if !s.gitNotice.isEmpty { Text(s.gitNotice).textSelection(.enabled) }
             if s.form.restore != nil {
                 Label("Analisi recuperata. Il codice potrebbe essere cambiato. I consumi includono solo i nuovi incarichi.",systemImage:"clock.arrow.circlepath").foregroundStyle(.secondary)
             }
@@ -654,6 +731,36 @@ struct Panel: View {
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
             if !s.busy { s.objectWillChange.send() }
         }
+        .disabled(s.gitBusy)
+        .overlay {
+            if s.gitBusy { ProgressView(s.gitNotice).padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)) }
+        }
+        .sheet(isPresented:$s.showPublication) {
+            if let plan = s.publication, let item = s.selected {
+                VStack(alignment:.leading,spacing:14) {
+                    Label("Commit e push su GitHub",systemImage:"arrow.up.circle").font(.title2.bold())
+                    Text(item.github + " · " + plan.branch).textSelection(.enabled)
+                    Text(item.path).foregroundStyle(.secondary).textSelection(.enabled)
+                    if !s.worktree.isEmpty {
+                        Text("Il branch nella cartella principale verrà aggiornato dal worktree prima del push.")
+                    }
+                    Text("File della revisione (\(plan.files.count))").bold()
+                    List(plan.files,id:\.self) { path in Text(verbatim:path).font(.body.monospaced()) }.frame(height:180)
+                    if let commit = plan.commit {
+                        Text("Commit locale " + String(commit.prefix(8)) + " · verrà riprovato solo il push.")
+                    } else {
+                        TextField("Messaggio di commit",text:$s.commitMessage)
+                        Text("Controlla i file prima di pubblicare. Il push può avviare le automazioni del repository.").font(.callout)
+                    }
+                    HStack {
+                        Spacer()
+                        Button("Annulla") { s.showPublication = false }.keyboardShortcut(.cancelAction)
+                        Button(plan.commit == nil ? "Commit e push" : "Riprova push") { s.publish() }
+                            .disabled(s.commitMessage.trim.isEmpty || s.commitMessage.count > 500).buttonStyle(.borderedProminent)
+                    }
+                }.padding(24).frame(width:540)
+            }
+        }
         .sheet(isPresented:$s.showFollowUp) { FollowUpSheet(s:s) }
         .sheet(item:$s.issuesProject) { item in IssuesPanel(s:s,item:item) }
         .sheet(item:$s.edit) { item in ProjectEditor(s:s,item:item) }
@@ -688,6 +795,9 @@ struct Panel: View {
                 } else {
                     Spacer()
                     Button("Torna alla configurazione") { s.reset() }
+                    if s.phase == "completed", let plan = s.publication, s.selected?.repositoryAccess == "write" {
+                        Button(plan.commit == nil ? "Commit e push…" : "Riprova push…") { s.showPublication = true }
+                    }
                     if s.phase == "completed" && s.followUpAvailable && (s.canEdit || s.canVerify) {
                         Button(s.canEdit ? "Correzioni e verifica…" : "Verifica…", systemImage:"arrow.right.circle") {
                             s.prepareFollowUp()
@@ -703,6 +813,11 @@ struct Panel: View {
 }
 class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Read the bundled artwork even when macOS has cached a previous release.
+        if let url = Bundle.main.url(forResource: "Workflow", withExtension: "icns"),
+           let icon = NSImage(contentsOf: url) {
+            NSApp.applicationIconImage = icon
+        }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps:true)
     }
@@ -768,7 +883,7 @@ private struct AboutView: View {
             .defaultSize(width:1090,height:800).restorationBehavior(.disabled)
             .commands {
                 CommandGroup(replacing:.newItem) {
-                    Button("Aggiungi progetto…") { s.addProject() }.keyboardShortcut("o").disabled(!s.phase.isEmpty || s.edit != nil)
+                    Button("Aggiungi progetto…") { s.addProject() }.keyboardShortcut("o").disabled(!s.phase.isEmpty || s.edit != nil || s.gitBusy)
                 }
                 CommandGroup(replacing:.appInfo) {
                     Button("Informazioni su Extensible Workflows") { openWindow(id:"about") }
